@@ -90,6 +90,34 @@ under the License.
           <description>The number of seconds that this build job took to complete.</description>
         </field>
         <field xml.attribute="true">
+          <name>startTime</name>
+          <version>1.0.0</version>
+          <required>false</required>
+          <type>String</type>
+          <description>The instant at which this build job started, in ISO-8601 format in UTC, for example 2026-01-15T10:15:30.123Z. Not set for a build job that was skipped or failed before it started.</description>
+        </field>
+        <field xml.attribute="true">
+          <name>preBuildHookTime</name>
+          <version>1.0.0</version>
+          <required>false</required>
+          <type>float</type>
+          <description>The number of seconds spent in the pre-build hook scripts of this build job.</description>
+        </field>
+        <field xml.attribute="true">
+          <name>mavenTime</name>
+          <version>1.0.0</version>
+          <required>false</required>
+          <type>float</type>
+          <description>The number of seconds spent in the Maven invocations of this build job, from launching each Maven process until it exits.</description>
+        </field>
+        <field xml.attribute="true">
+          <name>postBuildHookTime</name>
+          <version>1.0.0</version>
+          <required>false</required>
+          <type>float</type>
+          <description>The number of seconds spent in the post-build hook scripts of this build job.</description>
+        </field>
+        <field xml.attribute="true">
           <name>type</name>
           <version>1.0.0</version>
           <required>true</required>

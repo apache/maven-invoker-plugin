@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.text.MessageFormat;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -50,6 +51,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.apache.maven.artifact.Artifact;
@@ -1697,6 +1699,13 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         getLog().info(logPrefix + "starting");
 
+        // a rerun reuses the job, so the start and the times of the previous execution must not be reported again
+        buildJob.setStartTime(null);
+        buildJob.setTime(0);
+        buildJob.setPreBuildHookTime(0);
+        buildJob.setMavenTime(0);
+        buildJob.setPostBuildHookTime(0);
+
         File interpolatedPomFile = null;
         try {
             // inside the try, so that a job that cannot even be set up is written to the report as an error
@@ -1711,6 +1720,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             int selection = getSelection(invokerProperties, actualJreVersion);
             if (selection == 0) {
                 long startTime = System.currentTimeMillis();
+                buildJob.setStartTime(Instant.ofEpochMilli(startTime).toString());
                 boolean executed;
 
                 FileLogger buildLogger = setupBuildLogFile(basedir, buildJob.getExecutionCount(), logPrefix);
@@ -1720,7 +1730,13 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
                 try {
                     executed = runBuild(
-                            basedir, interpolatedPomFile, settingsFile, actualJavaHome, invokerProperties, buildLogger);
+                            basedir,
+                            interpolatedPomFile,
+                            settingsFile,
+                            actualJavaHome,
+                            invokerProperties,
+                            buildLogger,
+                            buildJob);
                 } finally {
                     long elapsedTime = System.currentTimeMillis() - startTime;
                     buildJob.setTime(elapsedTime / ONE_SECOND);
@@ -1865,6 +1881,9 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         Xpp3Dom testsuite = new Xpp3Dom("testsuite");
         testsuite.setAttribute("name", junitPackageName + "." + safeFileName);
         testsuite.setAttribute("time", Float.toString(buildJob.getTime()));
+        if (buildJob.getStartTime() != null) {
+            testsuite.setAttribute("timestamp", buildJob.getStartTime());
+        }
 
         // set default value for required attributes
         testsuite.setAttribute("tests", "1");
@@ -1897,6 +1916,9 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         testcase.setAttribute("classname", junitPackageName + "." + safeFileName);
         testcase.setAttribute("name", safeFileName);
         testcase.setAttribute("time", Float.toString(buildJob.getTime()));
+        if (buildJob.getStartTime() != null) {
+            testcase.setAttribute("timestamp", buildJob.getStartTime());
+        }
         Xpp3Dom systemOut = new Xpp3Dom("system-out");
         testcase.addChild(systemOut);
 
@@ -1947,6 +1969,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
      *            be merged with the settings file of the invoking Maven process.
      * @param invokerProperties The properties to use.
      * @param logger file logger to write execution build.log
+     * @param buildJob The build job that collects the time spent in the hook scripts and in Maven, must not be
+     *            <code>null</code>.
      * @return <code>true</code> if the project was launched or <code>false</code> if the selector script indicated that
      *         the project should be skipped.
      * @throws org.apache.maven.plugin.MojoExecutionException If the project could not be launched.
@@ -1959,7 +1983,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             File settingsFile,
             File actualJavaHome,
             InvokerProperties invokerProperties,
-            FileLogger logger)
+            FileLogger logger,
+            BuildJob buildJob)
             throws MojoExecutionException, RunFailureException {
         if (getLog().isDebugEnabled() && !invokerProperties.getProperties().isEmpty()) {
             Properties props = invokerProperties.getProperties();
@@ -1980,14 +2005,14 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         }
 
         try {
-            runPreBuildHook(basedir, context, variables, logger, 0);
+            runPreBuildHook(basedir, context, variables, logger, 0, buildJob);
 
             for (int invocationIndex = 1; ; invocationIndex++) {
                 if (invocationIndex > 1 && !invokerProperties.isInvocationDefined(invocationIndex)) {
                     break;
                 }
 
-                runPreBuildHook(basedir, context, variables, logger, invocationIndex);
+                runPreBuildHook(basedir, context, variables, logger, invocationIndex, buildJob);
 
                 final InvocationRequest request = new DefaultInvocationRequest();
 
@@ -2038,20 +2063,26 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
                     }
                 }
 
+                long mavenStart = System.nanoTime();
                 try {
-                    InvocationResult result = invoker.execute(request);
+                    InvocationResult result;
+                    try {
+                        result = invoker.execute(request);
+                    } finally {
+                        buildJob.setMavenTime(addSecondsSince(buildJob.getMavenTime(), mavenStart));
+                    }
                     verify(result, invocationIndex, invokerProperties, logger);
                 } catch (final MavenInvocationException e) {
                     getLog().debug("Error invoking Maven: " + e.getMessage(), e);
                     throw new RunFailureException(
                             "Maven invocation failed. " + e.getMessage(), BuildJob.Result.FAILURE_BUILD);
                 }
-                runPostBuildHook(basedir, context, variables, logger, invocationIndex);
+                runPostBuildHook(basedir, context, variables, logger, invocationIndex, buildJob);
             }
         } catch (Exception | Error e) {
             // the post-build hook runs after a failure, too, but its failure must not replace the first one
             try {
-                runPostBuildHook(basedir, context, variables, logger, 0);
+                runPostBuildHook(basedir, context, variables, logger, 0, buildJob);
             } catch (Exception | Error hookFailure) {
                 e.addSuppressed(hookFailure);
                 String message = "Post-build hook failed after an earlier failure, which is kept: " + hookFailure;
@@ -2062,7 +2093,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             }
             throw e;
         }
-        runPostBuildHook(basedir, context, variables, logger, 0);
+        runPostBuildHook(basedir, context, variables, logger, 0, buildJob);
         return true;
     }
 
@@ -2118,13 +2149,24 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         return true;
     }
 
+    /**
+     * Adds the time elapsed since the given {@link System#nanoTime()} value to a time in seconds, rounded to
+     * milliseconds like the total time of a job.
+     */
+    private static float addSecondsSince(float seconds, long startNanos) {
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        return Math.round(seconds * ONE_SECOND + elapsedMillis) / ONE_SECOND;
+    }
+
     private void runPreBuildHook(
             File basedir,
             Map<String, Object> context,
             Map<String, Object> variables,
             FileLogger logger,
-            int invocationIndex)
+            int invocationIndex,
+            BuildJob buildJob)
             throws MojoExecutionException, RunFailureException {
+        long start = System.nanoTime();
         try {
             String hookName = invocationIndex > 0 ? preBuildHookScript + "." + invocationIndex : preBuildHookScript;
             scriptRunner.run("pre-build script", basedir.toPath(), hookName, context, variables, logger);
@@ -2135,6 +2177,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             throw new RunFailureException(BuildJob.Result.FAILURE_PRE_HOOK, e);
         } catch (IOException e) {
             throw new MojoExecutionException(e.getMessage(), e);
+        } finally {
+            buildJob.setPreBuildHookTime(addSecondsSince(buildJob.getPreBuildHookTime(), start));
         }
     }
 
@@ -2143,8 +2187,10 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             Map<String, Object> context,
             Map<String, Object> variables,
             FileLogger logger,
-            int invocationIndex)
+            int invocationIndex,
+            BuildJob buildJob)
             throws MojoExecutionException, RunFailureException {
+        long start = System.nanoTime();
         try {
             String hookName = invocationIndex > 0 ? postBuildHookScript + "." + invocationIndex : postBuildHookScript;
             scriptRunner.run("post-build script", basedir.toPath(), hookName, context, variables, logger);
@@ -2155,6 +2201,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
                 logger.consumeLine("Error executing post-build hook: " + e.getMessage());
             }
             throw new RunFailureException(e.getMessage(), BuildJob.Result.FAILURE_POST_HOOK, e);
+        } finally {
+            buildJob.setPostBuildHookTime(addSecondsSince(buildJob.getPostBuildHookTime(), start));
         }
     }
 
