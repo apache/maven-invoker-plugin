@@ -110,7 +110,8 @@ class HookFailureTest {
                 null,
                 null,
                 new InvokerProperties(new Properties()),
-                logger);
+                logger,
+                new BuildJob("job/pom.xml"));
     }
 
     @Test

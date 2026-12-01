@@ -82,6 +82,16 @@ try
         System.out.println( "description missing in the report FAILED!" );
         return false;
     }
+    if ( !( report =~ /startTime="\d{4}-\d{2}-\d{2}T[^"]+Z"/ ) )
+    {
+        System.out.println( "startTime missing in the report FAILED!" );
+        return false;
+    }
+    if ( !( report =~ /mavenTime="[^"]+"/ ) )
+    {
+        System.out.println( "mavenTime missing in the report FAILED!" );
+        return false;
+    }
 }
 catch( Throwable t )
 {
