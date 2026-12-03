@@ -24,9 +24,9 @@ System.out.println("Checking for existence of: " + itRepoDir)
 assert itRepoDir.isDirectory()
 
 String[] files = [
-    "junit/junit/4.13.1/junit-4.13.1.pom",
-    "junit/junit/4.13.1/junit-4.13.1.jar",
-    "junit/junit/maven-metadata-local.xml",
+    "org/junit/jupiter/junit-jupiter-api/${junitVersion}/junit-jupiter-api-${junitVersion}.pom",
+    "org/junit/jupiter/junit-jupiter-api/${junitVersion}/junit-jupiter-api-${junitVersion}.jar",
+    "org/junit/jupiter/junit-jupiter-api/maven-metadata-local.xml",
     "org/apache/maven/its/minvoker-70/1.0-SNAPSHOT/minvoker-70-1.0-SNAPSHOT.pom",
     "org/apache/maven/its/minvoker-70/1.0-SNAPSHOT/minvoker-70-1.0-SNAPSHOT.jar",
     "org/apache/maven/its/minvoker-70/1.0-SNAPSHOT/maven-metadata-local.xml",
