@@ -421,6 +421,7 @@ under the License.
                 </properties>
                 <scriptVariables>
                   <projectVersion>${project.version}</projectVersion>
+                  <junitVersion>${versions.junit5}</junitVersion>
                 </scriptVariables>
                 <goals>
                   <goal>clean</goal>
