@@ -29,7 +29,6 @@ Starting with plugin version 1.3, you can declare a group of setup projects that
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <setupIncludes>
             <setupInclude>utility-plugin/pom.xml</setupInclude>

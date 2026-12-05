@@ -19,7 +19,7 @@ under the License.
 
 # Selector Scripts
 
-Starting with plugin version 1.5, a custom script can be used to skip individual projects based on whatever criteria expressed in the script as illustrated in the following example. Write the script in Groovy; BeanShell scripts are [deprecated](./pre-post-build-script.html${esc.hash}BeanShell_scripts) and the plugin warns when it runs one. Assume the following directory structure:
+Starting with plugin version 1.5, a custom script can be used to skip individual projects based on whatever criteria expressed in the script as illustrated in the following example. Write the script in Groovy; BeanShell scripts are [deprecated](./pre-post-build-script.html#BeanShell_scripts) and the plugin warns when it runs one. Assume the following directory structure:
 
 ```text
 ./
@@ -42,15 +42,14 @@ The plugin configuration for this example would look like this:
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <projectsDirectory>src/it</projectsDirectory>
-          <cloneProjectsTo>${esc.d}{project.build.directory}/it</cloneProjectsTo>
+          <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
           <pomIncludes>
             <pomInclude>*/pom.xml</pomInclude>
           </pomIncludes>
           <settingsFile>src/it/settings.xml</settingsFile>
-          <localRepositoryPath>${esc.d}{project.build.directory}/local-repo</localRepositoryPath>
+          <localRepositoryPath>${project.build.directory}/local-repo</localRepositoryPath>
           <selectorScript>check-assumptions.groovy</selectorScript>
         </configuration>
         <executions>

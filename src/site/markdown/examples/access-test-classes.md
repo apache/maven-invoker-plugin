@@ -27,7 +27,6 @@ In case your pre-/post-build scripts perform complex operations that you would r
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <addTestClassPath>true</addTestClassPath>
         </configuration>
@@ -45,6 +44,6 @@ In case your pre-/post-build scripts perform complex operations that you would r
 </project>
 ```
 
-Setting `addTestClassPath` to `true` will prepend the directories `${esc.d}{project.build.testOutputDirectory}`, `${esc.d}{project.build.outputDirectory}` and all dependencies of your project to the class path of the script interpreter. Among others, this allows you to create some utility classes in your test source tree and use this code for the hook scripts.
+Setting `addTestClassPath` to `true` will prepend the directories `${project.build.testOutputDirectory}`, `${project.build.outputDirectory}` and all dependencies of your project to the class path of the script interpreter. Among others, this allows you to create some utility classes in your test source tree and use this code for the hook scripts.
 
 _Note:_ Of course, this requires your test classes to be compiled before running the integration tests but this is usually the case if you employ the Invoker Plugin during the lifecycle phase `integration-test`.

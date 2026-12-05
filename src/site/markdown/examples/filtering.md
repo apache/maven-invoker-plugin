@@ -21,9 +21,9 @@ under the License.
 
 Some files of the sub projects can be filtered, i.e. special tokens will be replaced by some other string before the actual build is started. In detail, the following files will be filtered:
 
-- POM files selected by the include/exclude patterns. The tokens to be filtered must be enclosed in `@...@` to avoid interferences with Maven's normal POM interpolation, i.e. use `@project.version@` instead of `${esc.d}{project.version}`. Starting with version 1.3, the plugin will also (recursively) filter all POM files referenced via `<parent>` or `<module>` tags, if the projects are cloned to a temporary location.
+- POM files selected by the include/exclude patterns. The tokens to be filtered must be enclosed in `@...@` to avoid interferences with Maven's normal POM interpolation, i.e. use `@project.version@` instead of `${project.version}`. Starting with version 1.3, the plugin will also (recursively) filter all POM files referenced via `<parent>` or `<module>` tags, if the projects are cloned to a temporary location.
 - The custom user setting file. Again, the tokens to be filtered in this file must be enclosed in `@...@`.
-- The invoker properties, the goals file and the profiles file. Tokens in these files must use the usual Maven syntax `${esc.d}{...}`.
+- The invoker properties, the goals file and the profiles file. Tokens in these files must use the usual Maven syntax `${...}`.
 
 When the projects are not [cloned](./clone-projects.html), the plugin filters only the POM it invokes Maven on, into a
 temporary `interpolated-pom.xml` next to it. Parent and module POMs keep their `@...@` tokens, so set
@@ -58,10 +58,9 @@ Below is the corresponding POM snippet for the plugin configuration:
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <projectsDirectory>src/it</projectsDirectory>
-          <cloneProjectsTo>${esc.d}{project.build.directory}/it</cloneProjectsTo>
+          <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
           <pomIncludes>
             <pomInclude>*/pom.xml</pomInclude>
           </pomIncludes>

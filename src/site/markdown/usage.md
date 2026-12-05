@@ -52,11 +52,10 @@ In this example, the directory `src/it` is the location where all the IT project
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
-          <cloneProjectsTo>${esc.d}{project.build.directory}/it</cloneProjectsTo>
+          <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
           <settingsFile>src/it/settings.xml</settingsFile>
-          <localRepositoryPath>${esc.d}{project.build.directory}/local-repo</localRepositoryPath>
+          <localRepositoryPath>${project.build.directory}/local-repo</localRepositoryPath>
           <postBuildHookScript>verify</postBuildHookScript> <!-- no extension required -->
         </configuration>
         <executions>

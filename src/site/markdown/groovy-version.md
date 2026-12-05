@@ -19,18 +19,19 @@ under the License.
 
 # Groovy version and extensions
 
-The plugin runs Groovy hook and selector scripts with Groovy ${groovyVersion}. Groovy 4.0.33 added the Java 26 and 27
+The plugin runs Groovy hook and selector scripts with Groovy 4; the [dependencies report](./dependencies.html) lists
+the exact version. Groovy 4.0.33 added the Java 26 and 27
 bytecode levels ([GROOVY-12200](https://issues.apache.org/jira/browse/GROOVY-12200)), so scripts also run when Maven
 runs on JDK 27. The plugin depends on these Groovy modules:
 
-- `org.apache.groovy:groovy:${groovyVersion}`
-- `org.apache.groovy:groovy-json:${groovyVersion}`
-- `org.apache.groovy:groovy-nio:${groovyVersion}`, since 3.11.0: `java.nio.file.Path` extension methods such as
+- `org.apache.groovy:groovy`
+- `org.apache.groovy:groovy-json`
+- `org.apache.groovy:groovy-nio`, since 3.11.0: `java.nio.file.Path` extension methods such as
   `path.text` and `path.readLines()`
-- `org.apache.groovy:groovy-xml:${groovyVersion}`
+- `org.apache.groovy:groovy-xml`
 
 If your scripts (`setup`, `prebuild`, `postbuild`, `selector`) need another Groovy module, add it as a dependency of
-the plugin, with the same version as the Groovy modules above, for example:
+the plugin, with the same version as the Groovy modules above, as the dependencies report lists it, for example:
 
 ```xml
 <project>
@@ -38,12 +39,11 @@ the plugin, with the same version as the Groovy modules above, for example:
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <dependencies>
           <dependency>
             <groupId>org.apache.groovy</groupId>
             <artifactId>groovy-yaml</artifactId>
-            <version>${groovyVersion}</version>
+            <version><!-- the Groovy version from the dependencies report --></version>
           </dependency>
         </dependencies>
       </plugin>
