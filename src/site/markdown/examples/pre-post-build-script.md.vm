@@ -252,6 +252,9 @@ The `job` variable gives you the paths as `Path` objects, so you can resolve oth
 
 The plugin sets `basedir`, `scriptdir`, `context`, `buildLog` and `job` for each script, so a [`scriptVariables`](../run-mojo.html#scriptVariables) entry with one of these names has no effect. The plugin logs a warning for each such entry. A `scriptVariables` entry named `localRepositoryPath` or `mavenVersion` replaces the variable of that name, but not the `job` properties.
 
+The `basedir` variable is the base directory of the test project. In [filtered files](./filtering.html), the
+`basedir` token is the base directory of the main build instead.
+
 Additional variables that can be accessed in the hook scripts can be defined through the [`scriptVariables`](../run-mojo.html#scriptVariables) parameter in the Invoker Plugin's configuration.
 
 ## Reading the build log
