@@ -21,7 +21,7 @@ under the License.
 
 Complementary to the post-build hook script, you can also create a pre-build hook script that will be run before the invocation of Maven. This can be used to do some preparations for the build.
 
-The default name of the pre-build script is `prebuild`, which resolves to `prebuild.groovy`, or to the deprecated `prebuild.bsh`. Write hook scripts in Groovy; see [BeanShell scripts](${esc.hash}BeanShell_scripts) for the deprecation of BeanShell.
+The default name of the pre-build script is `prebuild`, which resolves to `prebuild.groovy`, or to the deprecated `prebuild.bsh`. Write hook scripts in Groovy; see [BeanShell scripts](#BeanShell_scripts) for the deprecation of BeanShell.
 
 In a pre-build script you can prepare test resources for your project.
 
@@ -69,7 +69,6 @@ Here is an example of how the Invoker Plugin can be used to run a set of Maven p
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <debug>true</debug>
           <projectsDirectory>src/it</projectsDirectory>
@@ -104,7 +103,7 @@ assert file.isFile()
 The plugin runs the pre-build, post-build and selector scripts through the same script runner, but it treats their
 results differently. Use the following rules to write scripts that fail with a clear message.
 
-${esc.hash}${esc.hash} Return values
+## Return values
 
 A script passes when it returns `null` or a value whose string form is `true`. In Groovy, the value of the last
 statement is the return value, so a script that ends with an assignment or a method call can return something you did
@@ -119,7 +118,7 @@ The effect of a failure depends on the kind of script:
 - A selector script that returns a value other than `null` or `true` skips the test project. A selector script that throws an
   exception ends the test project with an error instead of skipping it.
 
-${esc.hash}${esc.hash} Assertions
+## Assertions
 
 Use `assert` with a message instead of a `try` and `catch` block that returns `false`. Groovy prints the values of the
 expression when the assertion fails, so the message in `build.log` shows what the script found:
@@ -129,7 +128,7 @@ def report = new File(basedir, "target/report.txt").getText('UTF-8')
 assert report.contains("3 modules") : "target/report.txt does not list all modules"
 ```
 
-${esc.hash}${esc.hash} File encoding
+## File encoding
 
 Read files with an explicit character set. The `text` property and the `getText()` and `readLines()` methods without an
 argument use the platform character set, so the same script can read different content on different machines:
@@ -139,14 +138,14 @@ def lines = new File(basedir, "target/report.txt").readLines('UTF-8')
 def content = new File(basedir, "target/report.txt").getText('UTF-8')
 ```
 
-${esc.hash}${esc.hash} Classpath
+## Classpath
 
 Hook scripts run with the Groovy modules that the plugin bundles, plus the dependencies that you add to the plugin
 declaration. For the list of modules and how to add more, see [Groovy version and extensions](../groovy-version.html).
 Don't rely on libraries such as plexus-utils or Commons IO being on the classpath, because the plugin doesn't
 guarantee them. Use the JDK and Groovy APIs, or add the library as a plugin dependency.
 
-${esc.hash}${esc.hash} Keep scripts small
+## Keep scripts small
 
 Use a script to check behavior that needs a real Maven build, such as the files that a plugin goal creates. Test pure
 logic, such as parsing or string handling, in unit tests, where a failure is faster to find and to reproduce.
@@ -217,7 +216,7 @@ scripts are compiled to the bytecode level of the JDK running Maven. To keep tha
 one of the properties, set the parameter to it explicitly:
 
 ```xml
-<scriptTargetBytecode>${esc.d}{java.specification.version}</scriptTargetBytecode>
+<scriptTargetBytecode>${java.specification.version}</scriptTargetBytecode>
 ```
 
 # Predefined global variables
@@ -257,7 +256,7 @@ The `basedir` variable is the base directory of the test project. In [filtered f
 
 Additional variables that can be accessed in the hook scripts can be defined through the [`scriptVariables`](../run-mojo.html#scriptVariables) parameter in the Invoker Plugin's configuration.
 
-${esc.hash}${esc.hash} Reading the build log
+## Reading the build log
 
 A post-build script often checks the output of the build. Read the `buildLog` variable with an explicit character set:
 
@@ -267,7 +266,7 @@ assert buildLog.getText('UTF-8').contains('BUILD SUCCESS')
 
 Use `buildLog` instead of building the path yourself: the file isn't in `basedir` when you set `logDirectory`. If you set `noLog`, the plugin writes no build log and `buildLog` is `null`, so don't read the log in that case.
 
-${esc.hash}${esc.hash} Checking why a build failed
+## Checking why a build failed
 
 With `invoker.buildResult = failure`, the test project passes whenever the build fails, even when it fails for a
 reason other than the one under test. The post-build script runs after the expected failure, so it can check the

@@ -28,7 +28,6 @@ If you are using other integration test frameworks, or if you need to setup an i
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <executions>
           <execution>
             <id>integration-test</id>

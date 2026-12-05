@@ -28,10 +28,9 @@ By default the projects will be executed in the same directory where they are fo
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <projectsDirectory>src/it</projectsDirectory>
-          <cloneProjectsTo>${esc.d}{project.build.directory}/it</cloneProjectsTo>
+          <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
         </configuration>
         <executions>
           <execution>

@@ -31,7 +31,6 @@ Example configuration:
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <parallelThreads>2C</parallelThreads>
         </configuration>

@@ -31,7 +31,6 @@ Set the `streamLogsOnFailures` parameter of the [`run`](../run-mojo.html#streamL
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <streamLogsOnFailures>true</streamLogsOnFailures>
         </configuration>

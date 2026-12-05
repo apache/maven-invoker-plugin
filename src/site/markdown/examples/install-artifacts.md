@@ -28,7 +28,6 @@ The following example shows a plugin configuration using the [`invoker:install`]
     <plugins>
       <plugin>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <projectsDirectory>src/it</projectsDirectory>
           <localRepositoryPath>target/local-repo</localRepositoryPath>

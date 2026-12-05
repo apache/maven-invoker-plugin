@@ -31,7 +31,6 @@ To skip running the invocations for a particular project, set the `skipInvocatio
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           <skipInstallation>true</skipInstallation>
           <skipInvocation>true</skipInvocation>

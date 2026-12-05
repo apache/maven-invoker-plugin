@@ -33,7 +33,6 @@ To enable this feature, you have to add a `settings.xml` file in your project (f
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-invoker-plugin</artifactId>
-        <version>${project.version}</version>
         <configuration>
           ...
           <settingsFile>src/it/settings.xml</settingsFile>
