@@ -263,3 +263,19 @@ assert buildLog.getText('UTF-8').contains('BUILD SUCCESS')
 ```
 
 Use `buildLog` instead of building the path yourself: the file isn't in `basedir` when you set `logDirectory`. If you set `noLog`, the plugin writes no build log and `buildLog` is `null`, so don't read the log in that case.
+
+${esc.hash}${esc.hash} Checking why a build failed
+
+With `invoker.buildResult = failure`, the test project passes whenever the build fails, even when it fails for a
+reason other than the one under test. The post-build script runs after the expected failure, so it can check the
+reason. Maven logs the goal that failed in a `Failed to execute goal` line; match the plugin and goal, and leave out
+the version:
+
+```groovy
+def log = buildLog.getText('UTF-8')
+assert log =~ /Failed to execute goal org\.apache\.maven\.plugins:maven-enforcer-plugin:[^:]+:enforce / :
+        "the build did not fail in enforcer:enforce"
+```
+
+A build that fails before any goal runs, for example on an invalid POM, has no such line; check for the error message
+of that failure instead.
