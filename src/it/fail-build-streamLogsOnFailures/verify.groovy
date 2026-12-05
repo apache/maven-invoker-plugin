@@ -18,10 +18,10 @@
  */
 
 def FS = File.separator
-def buildLogOfProject1 = new File(basedir, 'target/it/project/build.log.1').text
-def buildLogOfProject = new File(basedir, 'target/it/project/build.log').text
+def buildLogOfProject1 = new File(basedir, 'target/it/project/build.log.1').text.normalize()
+def buildLogOfProject = new File(basedir, 'target/it/project/build.log').text.normalize()
 
-def buildLog = new File(basedir, 'build.log').text
+def buildLog = new File(basedir, 'build.log').text.normalize()
 
 assert buildLog.contains('*** begin build.log for: project' + FS + 'pom.xml ***')
 assert buildLog.contains('*** build.log for execution: 1 ***')
