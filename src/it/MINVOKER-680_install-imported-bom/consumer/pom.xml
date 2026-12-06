@@ -35,7 +35,7 @@ under the License.
   <repositories>
     <repository>
       <id>fixture-repository</id>
-      <url>file://${project.basedir}/../repository</url>
+      <url>file:///${project.basedir}/../repository</url>
     </repository>
   </repositories>
 

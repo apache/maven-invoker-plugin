@@ -82,8 +82,8 @@ import org.eclipse.aether.util.filter.DependencyFilterUtils;
 
 /**
  * Installs the project artifacts of the main build into the local repository as a preparation to run the sub projects.
- * More precisely, all artifacts of the project itself, all its locally reachable parent POMs and all its dependencies
- * from the reactor will be installed to the local repository.
+ * More precisely, all artifacts of the project itself, all its locally reachable parent POMs, imported BOMs and their
+ * parent POMs, and all its dependencies from the reactor will be installed to the local repository.
  *
  * @author Paul Gier
  * @author Benjamin Bentmann
@@ -386,7 +386,7 @@ public class InstallMojo extends AbstractMojo {
         }
     }
 
-    private void resolveImportedBoms(
+    void resolveImportedBoms(
             Model model,
             Map<String, Artifact> resolvedArtifacts,
             List<RemoteRepository> remoteRepositories,
@@ -401,18 +401,28 @@ public class InstallMojo extends AbstractMojo {
         }
 
         Map<String, Object> properties = new HashMap<>();
-        model.getProperties()
-                .stringPropertyNames()
-                .forEach(name -> properties.put(name, model.getProperties().getProperty(name)));
-        projectProperties
-                .stringPropertyNames()
-                .forEach(name -> properties.put(name, projectProperties.getProperty(name)));
+        addProperties(properties, model.getProperties());
+        addProperties(properties, projectProperties);
+        addProperties(properties, session.getSystemProperties());
+        addProperties(properties, session.getUserProperties());
         properties.put("project.groupId", projectArtifact.getGroupId());
         properties.put("project.artifactId", projectArtifact.getArtifactId());
-        properties.put("project.version", projectArtifact.getVersion());
+        properties.put("project.version", projectArtifact.getBaseVersion());
         properties.put("pom.groupId", projectArtifact.getGroupId());
         properties.put("pom.artifactId", projectArtifact.getArtifactId());
-        properties.put("pom.version", projectArtifact.getVersion());
+        properties.put("pom.version", projectArtifact.getBaseVersion());
+        Parent parent = model.getParent();
+        if (parent != null) {
+            properties.put("project.parent.groupId", parent.getGroupId());
+            properties.put("project.parent.artifactId", parent.getArtifactId());
+            properties.put("project.parent.version", parent.getVersion());
+            properties.put("pom.parent.groupId", parent.getGroupId());
+            properties.put("pom.parent.artifactId", parent.getArtifactId());
+            properties.put("pom.parent.version", parent.getVersion());
+            properties.put("parent.groupId", parent.getGroupId());
+            properties.put("parent.artifactId", parent.getArtifactId());
+            properties.put("parent.version", parent.getVersion());
+        }
         Interpolator interpolator = new RegexBasedInterpolator();
         interpolator.addValueSource(new MapBasedValueSource(properties));
 
@@ -432,6 +442,16 @@ public class InstallMojo extends AbstractMojo {
                 throw new MojoExecutionException(e.getMessage(), e);
             }
 
+            if (hasUnresolvedPlaceholder(bomGroupId)
+                    || hasUnresolvedPlaceholder(bomArtifactId)
+                    || hasUnresolvedPlaceholder(bomVersion)) {
+                getLog().warn("Skipping imported BOM with unresolved coordinates "
+                        + dependency.getGroupId() + ":" + dependency.getArtifactId() + ":" + dependency.getVersion()
+                        + " in " + projectArtifact.getGroupId() + ":" + projectArtifact.getArtifactId() + ":"
+                        + projectArtifact.getBaseVersion());
+                continue;
+            }
+
             Artifact bom = new DefaultArtifact(bomGroupId, bomArtifactId, "", "pom", bomVersion);
             String bomId = ArtifactIdUtils.toId(bom);
             if (pomResolution.resolvedProperties.containsKey(bomId)) {
@@ -446,6 +466,16 @@ public class InstallMojo extends AbstractMojo {
         }
     }
 
+    private static void addProperties(Map<String, Object> target, Properties source) {
+        if (source != null) {
+            source.stringPropertyNames().forEach(name -> target.put(name, source.getProperty(name)));
+        }
+    }
+
+    private static boolean hasUnresolvedPlaceholder(String value) {
+        return value != null && value.contains("${");
+    }
+
     private Artifact resolveArtifact(Artifact artifact, List<RemoteRepository> remoteRepositories)
             throws ArtifactResolutionException {
 
@@ -456,7 +486,7 @@ public class InstallMojo extends AbstractMojo {
         return artifactResult.getArtifact();
     }
 
-    private static final class PomResolutionContext {
+    static final class PomResolutionContext {
         private final Map<String, Properties> resolvedProperties = new HashMap<>();
         private final Set<String> resolving = new HashSet<>();
     }

@@ -36,15 +36,22 @@ under the License.
   <packaging>pom</packaging>
 
   <description>
-    Test that invoker:install copies an imported BOM with an inherited version property to the integration-test local repository.
+    Test that invoker:install copies imported BOMs with inherited version properties to the integration-test local repository.
   </description>
+
+  <repositories>
+    <repository>
+      <id>fixture-repository</id>
+      <url>file:///${project.basedir}/repository</url>
+    </repository>
+  </repositories>
 
   <dependencyManagement>
     <dependencies>
       <dependency>
-        <groupId>org.apache.groovy</groupId>
-        <artifactId>groovy-bom</artifactId>
-        <version>${groovy.version}</version>
+        <groupId>org.apache.maven.plugins.invoker</groupId>
+        <artifactId>MINVOKER-680-bom</artifactId>
+        <version>${bom.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>

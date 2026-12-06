@@ -29,6 +29,6 @@ under the License.
   <packaging>pom</packaging>
 
   <properties>
-    <groovy.version>4.0.33</groovy.version>
+    <bom.version>4.0.33</bom.version>
   </properties>
 </project>
