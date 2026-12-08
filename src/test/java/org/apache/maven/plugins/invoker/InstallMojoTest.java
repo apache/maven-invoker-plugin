@@ -44,6 +44,7 @@ import org.eclipse.aether.resolution.ArtifactResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.apache.maven.plugins.invoker.TestUtil.setVariableValueToObject;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
@@ -58,6 +59,19 @@ class InstallMojoTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void skipInstallationDoesNotCreateTheStagingRepository() throws Exception {
+        File itRepo = tempDir.resolve("target/it-repo").toFile();
+        // no project, session or repository system: a skipped installation must not touch any of them
+        InstallMojo mojo = new InstallMojo(null, null, null);
+        setVariableValueToObject(mojo, "localRepositoryPath", itRepo);
+        setVariableValueToObject(mojo, "skipInstallation", true);
+
+        mojo.execute();
+
+        assertThat(itRepo).doesNotExist();
+    }
 
     @Test
     void resolvesImportedBomCoordinatesFromParentAndSessionProperties() throws Exception {
