@@ -20,11 +20,9 @@ package org.apache.maven.plugins.invoker;
 
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
@@ -1092,7 +1090,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         File summaryReportFile = new File(reportsDirectory, "invoker-summary.txt");
 
-        try (Writer writer = new BufferedWriter(new FileWriter(summaryReportFile))) {
+        try (Writer writer = new BufferedWriter(
+                new OutputStreamWriter(Files.newOutputStream(summaryReportFile.toPath()), Charset.defaultCharset()))) {
             for (BuildJob buildJob : buildJobs) {
                 if (!BuildJob.Result.SUCCESS.equals(buildJob.getResult())) {
                     writer.append(buildJob.getResult());
@@ -1555,7 +1554,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         SettingsXpp3Writer settingsWriter = new SettingsXpp3Writer();
 
-        try (FileWriter fileWriter = new FileWriter(mergedSettingsFile)) {
+        try (Writer fileWriter =
+                new OutputStreamWriter(Files.newOutputStream(mergedSettingsFile.toPath()), Charset.defaultCharset())) {
             settingsWriter.write(fileWriter, mergedSettings);
         }
 
@@ -1862,7 +1862,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         }
 
         File reportFile = new File(reportsDirectory, "BUILD-" + safeFileName + ".xml");
-        try (FileOutputStream fos = new FileOutputStream(reportFile);
+        try (OutputStream fos = Files.newOutputStream(reportFile.toPath());
                 Writer osw = new OutputStreamWriter(fos, buildJob.getModelEncoding())) {
             BuildJobXpp3Writer writer = new BuildJobXpp3Writer();
 
@@ -1935,7 +1935,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             getLog().debug(safeFileName + "not exists buildLogFile = " + buildLogFile);
         }
 
-        try (FileOutputStream fos = new FileOutputStream(reportFile);
+        try (OutputStream fos = Files.newOutputStream(reportFile.toPath());
                 Writer osw = new OutputStreamWriter(fos, buildJob.getModelEncoding())) {
             Xpp3DomWriter.write(osw, testsuite);
         } catch (IOException e) {
@@ -2614,7 +2614,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         File propertiesFile = new File(projectDirectory, invokerPropertiesFile);
         if (propertiesFile.isFile()) {
-            try (InputStream in = new FileInputStream(propertiesFile)) {
+            try (InputStream in = Files.newInputStream(propertiesFile.toPath())) {
                 props.load(in);
             } catch (IOException e) {
                 throw new MojoExecutionException("Failed to read invoker properties: " + propertiesFile, e);
