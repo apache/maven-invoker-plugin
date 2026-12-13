@@ -64,6 +64,10 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.invoker.model.BuildJob;
 import org.apache.maven.plugins.invoker.model.io.xpp3.BuildJobXpp3Writer;
 import org.apache.maven.project.MavenProject;
+import org.apache.maven.settings.Mirror;
+import org.apache.maven.settings.Profile;
+import org.apache.maven.settings.Proxy;
+import org.apache.maven.settings.Server;
 import org.apache.maven.settings.Settings;
 import org.apache.maven.settings.SettingsUtils;
 import org.apache.maven.settings.TrackableBase;
@@ -1570,16 +1574,16 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         // MINVOKER-133: reset sourceLevelSet
         resetSourceLevelSet(recessiveSettings);
-        for (org.apache.maven.settings.Mirror mirror : recessiveSettings.getMirrors()) {
+        for (Mirror mirror : recessiveSettings.getMirrors()) {
             resetSourceLevelSet(mirror);
         }
-        for (org.apache.maven.settings.Server server : recessiveSettings.getServers()) {
+        for (Server server : recessiveSettings.getServers()) {
             resetSourceLevelSet(server);
         }
-        for (org.apache.maven.settings.Proxy proxy : recessiveSettings.getProxies()) {
+        for (Proxy proxy : recessiveSettings.getProxies()) {
             resetSourceLevelSet(proxy);
         }
-        for (org.apache.maven.settings.Profile profile : recessiveSettings.getProfiles()) {
+        for (Profile profile : recessiveSettings.getProfiles()) {
             resetSourceLevelSet(profile);
         }
 
@@ -1587,9 +1591,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         // active profile id (e.g. one activated with -P on the outer command line) that is not among the
         // profiles copied into this settings instance. Otherwise it would unintentionally activate a
         // same-named profile in an IT project.
-        Set<String> declaredProfileIds = recessiveSettings.getProfiles().stream()
-                .map(org.apache.maven.settings.Profile::getId)
-                .collect(Collectors.toSet());
+        Set<String> declaredProfileIds =
+                recessiveSettings.getProfiles().stream().map(Profile::getId).collect(Collectors.toSet());
         List<String> retainedActiveProfiles = new ArrayList<>();
         for (String activeProfile : recessiveSettings.getActiveProfiles()) {
             if (declaredProfileIds.contains(activeProfile)) {
@@ -1604,7 +1607,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         return recessiveSettings;
     }
 
-    private void resetSourceLevelSet(org.apache.maven.settings.TrackableBase trackable) {
+    private void resetSourceLevelSet(TrackableBase trackable) {
         try {
             ReflectionUtils.setVariableValueInObject(trackable, "sourceLevelSet", Boolean.FALSE);
             getLog().debug("sourceLevelSet: "
