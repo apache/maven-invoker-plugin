@@ -23,6 +23,7 @@ import javax.inject.Inject;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -40,6 +41,7 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Parent;
+import org.apache.maven.model.Profile;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -212,22 +214,57 @@ public class InstallMojo extends AbstractMojo {
             return;
         }
 
-        resolveImportedBoms(
-                project.getOriginalModel(),
-                resolvedArtifacts,
-                project.getRemoteProjectRepositories(),
-                RepositoryUtils.toArtifact(new ProjectArtifact(project)),
-                project.getProperties(),
-                pomResolution);
+        List<MavenProject> projectChain = new ArrayList<>();
+        for (MavenProject current = project; current != null; current = current.getParent()) {
+            projectChain.add(current);
+        }
+
+        // Register the full reactor parent chain before resolving imports. This prevents a parent reached through an
+        // imported BOM from being fetched from repositories when it only exists at a relativePath in the reactor.
+        Properties descendantProperties = new Properties();
+        for (int i = projectChain.size() - 1; i >= 0; i--) {
+            MavenProject current = projectChain.get(i);
+            Model originalModel = current.getOriginalModel();
+            if (originalModel != null) {
+                descendantProperties.putAll(originalModel.getProperties());
+            }
+            descendantProperties.putAll(current.getProperties());
+
+            Artifact projectPom = RepositoryUtils.toArtifact(new ProjectArtifact(current));
+            String projectPomId = ArtifactIdUtils.toId(projectPom);
+            if (projectPom.getFile() == null) {
+                projectPom = resolveArtifact(projectPom, current.getRemoteProjectRepositories());
+            }
+            resolvedArtifacts.putIfAbsent(projectPomId, projectPom);
+            pomResolution.projectPomIds.add(projectPomId);
+            pomResolution.resolvedProperties.putIfAbsent(projectPomId, copyProperties(descendantProperties));
+        }
 
         Artifact projectPom = RepositoryUtils.toArtifact(new ProjectArtifact(project));
-        if (projectPom.getFile() != null) {
-            resolvedArtifacts.put(projectPom.toString(), projectPom);
-        } else {
-            Artifact artifact = resolveArtifact(projectPom, project.getRemoteProjectRepositories());
-            resolvedArtifacts.put(ArtifactIdUtils.toId(artifact), artifact);
+        String projectPomId = ArtifactIdUtils.toId(projectPom);
+        projectPom = resolvedArtifacts.getOrDefault(projectPomId, projectPom);
+
+        // The effective model has already stripped scope=import BOM entries; inspect each original model instead.
+        // Use the descendant's properties and coordinates when resolving inherited declarations.
+        for (MavenProject declaringProject : projectChain) {
+            Model originalModel = declaringProject.getOriginalModel();
+            if (originalModel == null) {
+                continue;
+            }
+            List<BomImport> imports = new ArrayList<>(getImportedBoms(originalModel));
+            for (Profile activeProfile : declaringProject.getActiveProfiles()) {
+                imports.addAll(getImportedBoms(originalModel, activeProfile));
+            }
+            resolveImportedBoms(
+                    imports,
+                    originalModel,
+                    resolvedArtifacts,
+                    project.getRemoteProjectRepositories(),
+                    projectPom,
+                    descendantProperties,
+                    pomResolution);
         }
-        resolveProjectPoms(project.getParent(), resolvedArtifacts, pomResolution);
+        pomResolution.importsResolved.addAll(pomResolution.projectPomIds);
     }
 
     private void resolveProjectDependencies(Map<String, Artifact> resolvedArtifacts, PomResolutionContext pomResolution)
@@ -356,10 +393,50 @@ public class InstallMojo extends AbstractMojo {
         String artifactId = ArtifactIdUtils.toId(artifact);
         Properties cachedProperties = pomResolution.resolvedProperties.get(artifactId);
         if (cachedProperties != null) {
+            if (pomResolution.importsResolved.add(artifactId)) {
+                resolveImportedBoms(
+                        pomResolution.importedBomsByPom.getOrDefault(artifactId, Collections.emptyList()),
+                        pomResolution.resolvedModels.get(artifactId),
+                        resolvedArtifacts,
+                        remoteRepositories,
+                        artifact,
+                        cachedProperties,
+                        pomResolution);
+            }
+            return cachedProperties;
+        }
+
+        Properties projectProperties =
+                resolvePomModelAndParents(artifact, resolvedArtifacts, pomResolution, remoteRepositories);
+        resolvedArtifacts.putIfAbsent(artifactId, artifact);
+        if (pomResolution.importsResolved.add(artifactId)) {
+            resolveImportedBoms(
+                    pomResolution.importedBomsByPom.getOrDefault(artifactId, Collections.emptyList()),
+                    pomResolution.resolvedModels.get(artifactId),
+                    resolvedArtifacts,
+                    remoteRepositories,
+                    artifact,
+                    projectProperties,
+                    pomResolution);
+        }
+        return projectProperties;
+    }
+
+    private Properties resolvePomModelAndParents(
+            Artifact artifact,
+            Map<String, Artifact> resolvedArtifacts,
+            PomResolutionContext pomResolution,
+            List<RemoteRepository> remoteRepositories)
+            throws MojoExecutionException, ArtifactResolutionException {
+
+        String artifactId = ArtifactIdUtils.toId(artifact);
+        Properties cachedProperties = pomResolution.resolvedProperties.get(artifactId);
+        if (cachedProperties != null) {
             return cachedProperties;
         }
 
         if (!pomResolution.resolving.add(artifactId)) {
+            // Guard against cyclic parent or imported BOM references.
             return new Properties();
         }
 
@@ -368,21 +445,61 @@ public class InstallMojo extends AbstractMojo {
             Properties projectProperties = new Properties();
             Parent parent = model.getParent();
             if (parent != null) {
-                DefaultArtifact pom = new DefaultArtifact(
-                        parent.getGroupId(), parent.getArtifactId(), "", "pom", parent.getVersion());
-                Artifact resolvedPom = resolveArtifact(pom, remoteRepositories);
+                DefaultArtifact pom = createParentPomArtifact(model, artifact, parent, pomResolution);
+                String parentPomId = ArtifactIdUtils.toId(pom);
+                Artifact resolvedPom = resolvedArtifacts.get(parentPomId);
+                if (resolvedPom == null) {
+                    resolvedPom = resolveArtifact(pom, remoteRepositories);
+                }
+                resolvedArtifacts.putIfAbsent(parentPomId, resolvedPom);
                 projectProperties.putAll(
-                        resolvePomWithParents(resolvedPom, resolvedArtifacts, pomResolution, remoteRepositories));
+                        resolvePomModelAndParents(resolvedPom, resolvedArtifacts, pomResolution, remoteRepositories));
             }
             projectProperties.putAll(model.getProperties());
 
             pomResolution.resolvedProperties.put(artifactId, projectProperties);
+            pomResolution.resolvedModels.put(artifactId, model);
             resolvedArtifacts.putIfAbsent(artifactId, artifact);
-            resolveImportedBoms(
-                    model, resolvedArtifacts, remoteRepositories, artifact, projectProperties, pomResolution);
+            List<BomImport> imports = new ArrayList<>();
+            if (parent != null) {
+                DefaultArtifact parentPom = createParentPomArtifact(model, artifact, parent, pomResolution);
+                imports.addAll(pomResolution.importedBomsByPom.getOrDefault(
+                        ArtifactIdUtils.toId(parentPom), Collections.emptyList()));
+            }
+            imports.addAll(getImportedBoms(model));
+            pomResolution.importedBomsByPom.put(artifactId, imports);
             return projectProperties;
         } finally {
             pomResolution.resolving.remove(artifactId);
+        }
+    }
+
+    private DefaultArtifact createParentPomArtifact(
+            Model model, Artifact projectArtifact, Parent parent, PomResolutionContext pomResolution)
+            throws MojoExecutionException {
+        Interpolator interpolator = createBomInterpolator(
+                model,
+                projectArtifact,
+                model.getProperties(),
+                pomResolution.projectPomIds.contains(ArtifactIdUtils.toId(projectArtifact)));
+        try {
+            String groupId = interpolator.interpolate(parent.getGroupId());
+            String artifactId = interpolator.interpolate(parent.getArtifactId());
+            String version = interpolator.interpolate(parent.getVersion());
+            if (hasUnresolvedPlaceholder(groupId)
+                    || hasUnresolvedPlaceholder(artifactId)
+                    || hasUnresolvedPlaceholder(version)) {
+                throw new MojoExecutionException("Cannot interpolate parent POM coordinates "
+                        + parent.getGroupId() + ":" + parent.getArtifactId() + ":" + parent.getVersion()
+                        + " for " + projectArtifact.getGroupId() + ":" + projectArtifact.getArtifactId() + ":"
+                        + projectArtifact.getBaseVersion());
+            }
+            return new DefaultArtifact(groupId, artifactId, "", "pom", version);
+        } catch (InterpolationException e) {
+            throw new MojoExecutionException(
+                    "Cannot interpolate parent POM coordinates for " + projectArtifact.getGroupId() + ":"
+                            + projectArtifact.getArtifactId(),
+                    e);
         }
     }
 
@@ -395,38 +512,40 @@ public class InstallMojo extends AbstractMojo {
             PomResolutionContext pomResolution)
             throws MojoExecutionException, ArtifactResolutionException {
 
-        DependencyManagement dependencyManagement = model.getDependencyManagement();
-        if (dependencyManagement == null) {
+        resolveImportedBoms(
+                getImportedBoms(model),
+                model,
+                resolvedArtifacts,
+                remoteRepositories,
+                projectArtifact,
+                projectProperties,
+                pomResolution);
+    }
+
+    private void resolveImportedBoms(
+            List<BomImport> imports,
+            Model model,
+            Map<String, Artifact> resolvedArtifacts,
+            List<RemoteRepository> remoteRepositories,
+            Artifact projectArtifact,
+            Properties projectProperties,
+            PomResolutionContext pomResolution)
+            throws MojoExecutionException, ArtifactResolutionException {
+
+        if (model == null) {
             return;
         }
 
-        Map<String, Object> properties = new HashMap<>();
-        addProperties(properties, model.getProperties());
-        addProperties(properties, projectProperties);
-        addProperties(properties, session.getSystemProperties());
-        addProperties(properties, session.getUserProperties());
-        properties.put("project.groupId", projectArtifact.getGroupId());
-        properties.put("project.artifactId", projectArtifact.getArtifactId());
-        properties.put("project.version", projectArtifact.getBaseVersion());
-        properties.put("pom.groupId", projectArtifact.getGroupId());
-        properties.put("pom.artifactId", projectArtifact.getArtifactId());
-        properties.put("pom.version", projectArtifact.getBaseVersion());
-        Parent parent = model.getParent();
-        if (parent != null) {
-            properties.put("project.parent.groupId", parent.getGroupId());
-            properties.put("project.parent.artifactId", parent.getArtifactId());
-            properties.put("project.parent.version", parent.getVersion());
-            properties.put("pom.parent.groupId", parent.getGroupId());
-            properties.put("pom.parent.artifactId", parent.getArtifactId());
-            properties.put("pom.parent.version", parent.getVersion());
-            properties.put("parent.groupId", parent.getGroupId());
-            properties.put("parent.artifactId", parent.getArtifactId());
-            properties.put("parent.version", parent.getVersion());
-        }
-        Interpolator interpolator = new RegexBasedInterpolator();
-        interpolator.addValueSource(new MapBasedValueSource(properties));
+        for (BomImport bomImport : imports) {
+            org.apache.maven.model.Dependency dependency = bomImport.dependency;
+            Properties importProperties = copyProperties(bomImport.profileProperties);
+            importProperties.putAll(projectProperties);
+            Interpolator interpolator = createBomInterpolator(
+                    bomImport.model,
+                    projectArtifact,
+                    importProperties,
+                    pomResolution.projectPomIds.contains(ArtifactIdUtils.toId(projectArtifact)));
 
-        for (org.apache.maven.model.Dependency dependency : dependencyManagement.getDependencies()) {
             if (!"pom".equals(dependency.getType()) || !"import".equals(dependency.getScope())) {
                 continue;
             }
@@ -442,9 +561,14 @@ public class InstallMojo extends AbstractMojo {
                 throw new MojoExecutionException(e.getMessage(), e);
             }
 
-            if (hasUnresolvedPlaceholder(bomGroupId)
+            if (bomGroupId == null
+                    || bomArtifactId == null
+                    || bomVersion == null
+                    || hasUnresolvedPlaceholder(bomGroupId)
                     || hasUnresolvedPlaceholder(bomArtifactId)
                     || hasUnresolvedPlaceholder(bomVersion)) {
+                // An unresolved import can be supplied by a profile or a later model interpolation step; keep the
+                // prior install behavior and skip it instead of making an otherwise successful build fail.
                 getLog().warn("Skipping imported BOM with unresolved coordinates "
                         + dependency.getGroupId() + ":" + dependency.getArtifactId() + ":" + dependency.getVersion()
                         + " in " + projectArtifact.getGroupId() + ":" + projectArtifact.getArtifactId() + ":"
@@ -454,7 +578,7 @@ public class InstallMojo extends AbstractMojo {
 
             Artifact bom = new DefaultArtifact(bomGroupId, bomArtifactId, "", "pom", bomVersion);
             String bomId = ArtifactIdUtils.toId(bom);
-            if (pomResolution.resolvedProperties.containsKey(bomId)) {
+            if (pomResolution.resolvedImportedBoms.contains(bomId)) {
                 continue;
             }
 
@@ -462,7 +586,99 @@ public class InstallMojo extends AbstractMojo {
             if (resolvedBom == null) {
                 resolvedBom = resolveArtifact(bom, remoteRepositories);
             }
+            resolvedArtifacts.putIfAbsent(bomId, resolvedBom);
+            pomResolution.resolvedImportedBoms.add(bomId);
             resolvePomWithParents(resolvedBom, resolvedArtifacts, pomResolution, remoteRepositories);
+        }
+    }
+
+    private Interpolator createBomInterpolator(
+            Model model, Artifact projectArtifact, Properties projectProperties, boolean reactorProjectPom) {
+        Map<String, Object> properties = new HashMap<>();
+        addProperties(properties, session.getSystemProperties());
+        addProperties(properties, model.getProperties());
+        // A descendant's effective properties override properties declared by its ancestors.
+        addProperties(properties, projectProperties);
+        if (reactorProjectPom) {
+            // User properties override project POM properties, but not properties in external dependency/BOM POMs.
+            addProperties(properties, session.getUserProperties());
+        }
+        properties.put("project.groupId", projectArtifact.getGroupId());
+        properties.put("project.artifactId", projectArtifact.getArtifactId());
+        properties.put("project.version", projectArtifact.getBaseVersion());
+        properties.put("pom.groupId", projectArtifact.getGroupId());
+        properties.put("pom.artifactId", projectArtifact.getArtifactId());
+        properties.put("pom.version", projectArtifact.getBaseVersion());
+        Interpolator interpolator = new RegexBasedInterpolator();
+        interpolator.addValueSource(new MapBasedValueSource(properties));
+        Parent parent = model.getParent();
+        if (parent != null) {
+            try {
+                String parentGroupId = interpolator.interpolate(parent.getGroupId());
+                String parentArtifactId = interpolator.interpolate(parent.getArtifactId());
+                String parentVersion = interpolator.interpolate(parent.getVersion());
+                properties.put("project.parent.groupId", parentGroupId);
+                properties.put("project.parent.artifactId", parentArtifactId);
+                properties.put("project.parent.version", parentVersion);
+                properties.put("pom.parent.groupId", parentGroupId);
+                properties.put("pom.parent.artifactId", parentArtifactId);
+                properties.put("pom.parent.version", parentVersion);
+                properties.put("parent.groupId", parentGroupId);
+                properties.put("parent.artifactId", parentArtifactId);
+                properties.put("parent.version", parentVersion);
+                interpolator = new RegexBasedInterpolator();
+                interpolator.addValueSource(new MapBasedValueSource(properties));
+            } catch (InterpolationException e) {
+                // The import loop will recognize and skip any parent placeholder left unresolved.
+            }
+        }
+        return interpolator;
+    }
+
+    private static List<BomImport> getImportedBoms(Model model) {
+        DependencyManagement dependencyManagement = model.getDependencyManagement();
+        if (dependencyManagement == null) {
+            return Collections.emptyList();
+        }
+        List<BomImport> imports = new ArrayList<>();
+        dependencyManagement.getDependencies().forEach(dependency -> imports.add(new BomImport(model, dependency)));
+        return imports;
+    }
+
+    private static List<BomImport> getImportedBoms(Model model, Profile profile) {
+        DependencyManagement dependencyManagement = profile.getDependencyManagement();
+        if (dependencyManagement == null) {
+            return Collections.emptyList();
+        }
+        List<BomImport> imports = new ArrayList<>();
+        Properties profileProperties = profile.getProperties();
+        dependencyManagement
+                .getDependencies()
+                .forEach(dependency -> imports.add(new BomImport(model, dependency, profileProperties)));
+        return imports;
+    }
+
+    private static Properties copyProperties(Properties source) {
+        Properties copy = new Properties();
+        if (source != null) {
+            copy.putAll(source);
+        }
+        return copy;
+    }
+
+    private static final class BomImport {
+        private final Model model;
+        private final org.apache.maven.model.Dependency dependency;
+        private final Properties profileProperties;
+
+        private BomImport(Model model, org.apache.maven.model.Dependency dependency) {
+            this(model, dependency, new Properties());
+        }
+
+        private BomImport(Model model, org.apache.maven.model.Dependency dependency, Properties profileProperties) {
+            this.model = model;
+            this.dependency = dependency;
+            this.profileProperties = copyProperties(profileProperties);
         }
     }
 
@@ -488,7 +704,16 @@ public class InstallMojo extends AbstractMojo {
 
     static final class PomResolutionContext {
         private final Map<String, Properties> resolvedProperties = new HashMap<>();
+        private final Map<String, Model> resolvedModels = new HashMap<>();
+        private final Map<String, List<BomImport>> importedBomsByPom = new HashMap<>();
         private final Set<String> resolving = new HashSet<>();
+        private final Set<String> projectPomIds = new HashSet<>();
+        private final Set<String> importsResolved = new HashSet<>();
+        private final Set<String> resolvedImportedBoms = new HashSet<>();
+
+        void markProjectPom(Artifact artifact) {
+            projectPomIds.add(ArtifactIdUtils.toId(artifact));
+        }
     }
 
     /**
