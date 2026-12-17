@@ -31,6 +31,7 @@ under the License.
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <site.dir>site</site.dir>
   </properties>
 
   <build>
@@ -69,6 +70,7 @@ under the License.
   </build>
 
   <reporting>
+    <outputDirectory>${project.build.directory}/${site.dir}</outputDirectory>
     <excludeDefaults>true</excludeDefaults>
     <plugins>
       <plugin>
