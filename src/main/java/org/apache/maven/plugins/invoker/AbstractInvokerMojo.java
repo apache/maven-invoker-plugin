@@ -20,11 +20,9 @@ package org.apache.maven.plugins.invoker;
 
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
@@ -66,6 +64,10 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.invoker.model.BuildJob;
 import org.apache.maven.plugins.invoker.model.io.xpp3.BuildJobXpp3Writer;
 import org.apache.maven.project.MavenProject;
+import org.apache.maven.settings.Mirror;
+import org.apache.maven.settings.Profile;
+import org.apache.maven.settings.Proxy;
+import org.apache.maven.settings.Server;
 import org.apache.maven.settings.Settings;
 import org.apache.maven.settings.SettingsUtils;
 import org.apache.maven.settings.TrackableBase;
@@ -1092,7 +1094,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         File summaryReportFile = new File(reportsDirectory, "invoker-summary.txt");
 
-        try (Writer writer = new BufferedWriter(new FileWriter(summaryReportFile))) {
+        try (Writer writer = new BufferedWriter(
+                new OutputStreamWriter(Files.newOutputStream(summaryReportFile.toPath()), Charset.defaultCharset()))) {
             for (BuildJob buildJob : buildJobs) {
                 if (!BuildJob.Result.SUCCESS.equals(buildJob.getResult())) {
                     writer.append(buildJob.getResult());
@@ -1555,7 +1558,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         SettingsXpp3Writer settingsWriter = new SettingsXpp3Writer();
 
-        try (FileWriter fileWriter = new FileWriter(mergedSettingsFile)) {
+        try (Writer fileWriter =
+                new OutputStreamWriter(Files.newOutputStream(mergedSettingsFile.toPath()), Charset.defaultCharset())) {
             settingsWriter.write(fileWriter, mergedSettings);
         }
 
@@ -1570,16 +1574,16 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         // MINVOKER-133: reset sourceLevelSet
         resetSourceLevelSet(recessiveSettings);
-        for (org.apache.maven.settings.Mirror mirror : recessiveSettings.getMirrors()) {
+        for (Mirror mirror : recessiveSettings.getMirrors()) {
             resetSourceLevelSet(mirror);
         }
-        for (org.apache.maven.settings.Server server : recessiveSettings.getServers()) {
+        for (Server server : recessiveSettings.getServers()) {
             resetSourceLevelSet(server);
         }
-        for (org.apache.maven.settings.Proxy proxy : recessiveSettings.getProxies()) {
+        for (Proxy proxy : recessiveSettings.getProxies()) {
             resetSourceLevelSet(proxy);
         }
-        for (org.apache.maven.settings.Profile profile : recessiveSettings.getProfiles()) {
+        for (Profile profile : recessiveSettings.getProfiles()) {
             resetSourceLevelSet(profile);
         }
 
@@ -1587,9 +1591,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         // active profile id (e.g. one activated with -P on the outer command line) that is not among the
         // profiles copied into this settings instance. Otherwise it would unintentionally activate a
         // same-named profile in an IT project.
-        Set<String> declaredProfileIds = recessiveSettings.getProfiles().stream()
-                .map(org.apache.maven.settings.Profile::getId)
-                .collect(Collectors.toSet());
+        Set<String> declaredProfileIds =
+                recessiveSettings.getProfiles().stream().map(Profile::getId).collect(Collectors.toSet());
         List<String> retainedActiveProfiles = new ArrayList<>();
         for (String activeProfile : recessiveSettings.getActiveProfiles()) {
             if (declaredProfileIds.contains(activeProfile)) {
@@ -1604,7 +1607,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         return recessiveSettings;
     }
 
-    private void resetSourceLevelSet(org.apache.maven.settings.TrackableBase trackable) {
+    private void resetSourceLevelSet(TrackableBase trackable) {
         try {
             ReflectionUtils.setVariableValueInObject(trackable, "sourceLevelSet", Boolean.FALSE);
             getLog().debug("sourceLevelSet: "
@@ -1862,7 +1865,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         }
 
         File reportFile = new File(reportsDirectory, "BUILD-" + safeFileName + ".xml");
-        try (FileOutputStream fos = new FileOutputStream(reportFile);
+        try (OutputStream fos = Files.newOutputStream(reportFile.toPath());
                 Writer osw = new OutputStreamWriter(fos, buildJob.getModelEncoding())) {
             BuildJobXpp3Writer writer = new BuildJobXpp3Writer();
 
@@ -1935,7 +1938,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             getLog().debug(safeFileName + "not exists buildLogFile = " + buildLogFile);
         }
 
-        try (FileOutputStream fos = new FileOutputStream(reportFile);
+        try (OutputStream fos = Files.newOutputStream(reportFile.toPath());
                 Writer osw = new OutputStreamWriter(fos, buildJob.getModelEncoding())) {
             Xpp3DomWriter.write(osw, testsuite);
         } catch (IOException e) {
@@ -2614,7 +2617,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         File propertiesFile = new File(projectDirectory, invokerPropertiesFile);
         if (propertiesFile.isFile()) {
-            try (InputStream in = new FileInputStream(propertiesFile)) {
+            try (InputStream in = Files.newInputStream(propertiesFile.toPath())) {
                 props.load(in);
             } catch (IOException e) {
                 throw new MojoExecutionException("Failed to read invoker properties: " + propertiesFile, e);
