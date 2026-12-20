@@ -28,3 +28,4 @@ jobs:
     with:
       verify-fail-fast: false
       maven4-enabled: true
+      jdk-ea: '28-ea'
