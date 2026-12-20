@@ -67,7 +67,7 @@ under the License.
     <beanshell-artifactId>bsh</beanshell-artifactId>
     <beanshell-version>2.0b6</beanshell-version>
     <project.build.outputTimestamp>2026-10-03T13:14:00Z</project.build.outputTimestamp>
-    <groovyVersion>4.0.33</groovyVersion>
+    <groovyVersion>4.0.34</groovyVersion>
   </properties>
 
   <dependencyManagement>
