@@ -17,6 +17,11 @@
  * under the License.
  */
 
+assert new File(basedir, 'target/invoker-reports-test/BUILD-success.xml').isFile()
+assert new File(basedir, 'target/site-skipped').isDirectory()
+assert !new File(basedir, 'target/site-skipped/invoker.html').exists()
+assert !new File(basedir, 'target/reports/invoker.html').exists()
+
 File reportFile = new File(basedir, "target/site/invoker.html")
 
 System.out.println("Checking for existence of report file: " + reportFile)

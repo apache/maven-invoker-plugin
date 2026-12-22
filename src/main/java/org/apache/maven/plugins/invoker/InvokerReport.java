@@ -54,6 +54,14 @@ public class InvokerReport extends AbstractMavenReport {
     private File reportsDirectory;
 
     /**
+     * Skip generation of the Invoker report without affecting the build invocations or their XML results.
+     *
+     * @since 3.11.0
+     */
+    @Parameter(property = "invoker.skipReport", defaultValue = "false")
+    private boolean skipInvokerReport;
+
+    /**
      * Internationalization component
      */
     protected final I18N i18n;
@@ -124,6 +132,6 @@ public class InvokerReport extends AbstractMavenReport {
 
     @Override
     public boolean canGenerateReport() {
-        return getReportFiles().length > 0;
+        return !skipInvokerReport && getReportFiles().length > 0;
     }
 }
