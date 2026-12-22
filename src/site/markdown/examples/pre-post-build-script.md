@@ -212,7 +212,9 @@ first of these that is set:
 3. the `maven.compiler.target` property.
 
 The properties are looked up on the command line (`-D`) first and then in the project. When none of them is set, the
-scripts are compiled to the bytecode level of the JDK running Maven. To keep that level in a project that does set
+scripts are compiled to the bytecode level of the JDK running Maven. The same happens when the first property that
+is set asks for a newer level than that JDK, for example in a project that compiles with a toolchain, because the
+scripts run in the JVM that runs Maven; the next property is not tried. To keep that level in a project that does set
 one of the properties, set the parameter to it explicitly:
 
 ```xml
