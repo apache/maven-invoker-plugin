@@ -58,7 +58,7 @@ public class InvokerReport extends AbstractMavenReport {
      *
      * @since 3.11.0
      */
-    @Parameter(property = "skipInvokerReport", defaultValue = "false")
+    @Parameter(property = "invoker.skipReport", defaultValue = "false")
     private boolean skipInvokerReport;
 
     /**
