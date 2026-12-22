@@ -510,7 +510,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
      * form the Compiler Plugin uses (<code>8</code>, <code>11</code>, <code>17</code>). When not set, the plugin uses
      * the <code>maven.compiler.release</code> property and then the <code>maven.compiler.target</code> property, each
      * looked up in the user properties (<code>-D</code>) and then in the project properties. When none of these is set,
-     * the hook scripts are compiled to the bytecode level of the JDK running Maven.
+     * or when the first one that is set asks for a newer level than the JDK running Maven can load, the hook scripts are
+     * compiled to the bytecode level of that JDK.
      * <p>
      * To keep the level of the running JDK in a project that sets one of these properties, set this parameter to that
      * level explicitly, for example <code>${java.specification.version}</code>.
@@ -1058,7 +1059,10 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
     /**
      * Resolves the bytecode level for the hook scripts: the explicit {@link #scriptTargetBytecode} parameter, then
-     * <code>maven.compiler.release</code>, then <code>maven.compiler.target</code>.
+     * <code>maven.compiler.release</code>, then <code>maven.compiler.target</code>. A project can compile for a newer
+     * Java than the one running Maven, for example with a toolchain, but the scripts run in this JVM, so when the
+     * first property that is set asks for a level that this JVM can't load, the level of this JVM is used and the next
+     * property is not tried.
      *
      * @return The bytecode level, or <code>null</code> to compile to the level of the running JDK.
      */
@@ -1069,10 +1073,27 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         for (String property : new String[] {"maven.compiler.release", "maven.compiler.target"}) {
             String value = lookupProperty(property);
             if (value != null && !value.isEmpty()) {
+                if (isNewerThanRunningJdk(value)) {
+                    getLog().debug("Compiling hook scripts to the bytecode level of the JDK running Maven, because "
+                            + property + " " + value + " is newer");
+                    return null;
+                }
                 return value;
             }
         }
         return null;
+    }
+
+    private static boolean isNewerThanRunningJdk(String level) {
+        // a level without a number is never newer: Groovy ignores a level it does not know and keeps that of the JDK
+        return SelectorUtils.compareVersions(
+                        parseLevel(level), parseLevel(System.getProperty("java.specification.version")))
+                > 0;
+    }
+
+    private static List<Integer> parseLevel(String level) {
+        // 1.8 and 8 are the same level
+        return SelectorUtils.parseVersion(level.startsWith("1.") ? level.substring(2) : level);
     }
 
     /**

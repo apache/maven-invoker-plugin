@@ -35,6 +35,8 @@ import org.apache.maven.settings.Settings;
 import org.codehaus.plexus.util.ReflectionUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.apache.maven.plugins.invoker.TestUtil.getBasedir;
 import static org.apache.maven.plugins.invoker.TestUtil.setVariableValueToObject;
@@ -261,8 +263,8 @@ class InvokerMojoTest {
     void scriptTargetBytecodeFallsBackToMavenCompilerReleaseBeforeTarget() throws Exception {
         // given
         MavenProject mavenProject = getMavenProject();
-        mavenProject.getProperties().setProperty("maven.compiler.release", "17");
-        mavenProject.getProperties().setProperty("maven.compiler.target", "11");
+        mavenProject.getProperties().setProperty("maven.compiler.release", "8");
+        mavenProject.getProperties().setProperty("maven.compiler.target", "7");
         setVariableValueToObject(invokerMojo, "project", mavenProject);
         setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
 
@@ -270,14 +272,14 @@ class InvokerMojoTest {
         String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
 
         // then
-        assertThat(targetBytecode).isEqualTo("17");
+        assertThat(targetBytecode).isEqualTo("8");
     }
 
     @Test
     void scriptTargetBytecodeFallsBackToMavenCompilerTargetProperty() throws Exception {
         // given
         MavenProject mavenProject = getMavenProject();
-        mavenProject.getProperties().setProperty("maven.compiler.target", "11");
+        mavenProject.getProperties().setProperty("maven.compiler.target", "7");
         setVariableValueToObject(invokerMojo, "project", mavenProject);
         setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
 
@@ -285,18 +287,18 @@ class InvokerMojoTest {
         String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
 
         // then
-        assertThat(targetBytecode).isEqualTo("11");
+        assertThat(targetBytecode).isEqualTo("7");
     }
 
     @Test
     void scriptTargetBytecodeUserPropertyWinsOverProjectProperty() throws Exception {
         // given
         MavenProject mavenProject = getMavenProject();
-        mavenProject.getProperties().setProperty("maven.compiler.release", "17");
+        mavenProject.getProperties().setProperty("maven.compiler.release", "7");
         Properties userProperties = new Properties();
-        userProperties.setProperty("maven.compiler.release", "21");
+        userProperties.setProperty("maven.compiler.release", "8");
         Properties systemProperties = new Properties();
-        systemProperties.setProperty("maven.compiler.release", "17");
+        systemProperties.setProperty("maven.compiler.release", "7");
         setVariableValueToObject(invokerMojo, "project", mavenProject);
         setVariableValueToObject(invokerMojo, "session", sessionWithProperties(userProperties, systemProperties));
 
@@ -304,16 +306,16 @@ class InvokerMojoTest {
         String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
 
         // then: -Dmaven.compiler.release on the command line wins, as it does for the Compiler Plugin
-        assertThat(targetBytecode).isEqualTo("21");
+        assertThat(targetBytecode).isEqualTo("8");
     }
 
     @Test
     void scriptTargetBytecodeSystemPropertyWinsOverProjectProperty() throws Exception {
         // given
         MavenProject mavenProject = getMavenProject();
-        mavenProject.getProperties().setProperty("maven.compiler.release", "11");
+        mavenProject.getProperties().setProperty("maven.compiler.release", "7");
         Properties systemProperties = new Properties();
-        systemProperties.setProperty("maven.compiler.release", "17");
+        systemProperties.setProperty("maven.compiler.release", "8");
         setVariableValueToObject(invokerMojo, "project", mavenProject);
         setVariableValueToObject(invokerMojo, "session", sessionWithProperties(new Properties(), systemProperties));
 
@@ -321,7 +323,100 @@ class InvokerMojoTest {
         String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
 
         // then
-        assertThat(targetBytecode).isEqualTo("17");
+        assertThat(targetBytecode).isEqualTo("8");
+    }
+
+    @Test
+    void scriptTargetBytecodeIgnoresCompilerPropertyNewerThanRunningJdk() throws Exception {
+        // given: a project that compiles for a newer Java than the one running Maven, for example with a toolchain
+        MavenProject mavenProject = getMavenProject();
+        mavenProject.getProperties().setProperty("maven.compiler.release", "999");
+        setVariableValueToObject(invokerMojo, "project", mavenProject);
+        setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
+
+        // when
+        String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
+
+        // then
+        assertThat(targetBytecode).isNull();
+    }
+
+    @Test
+    void scriptTargetBytecodeDoesNotTryTargetWhenReleaseIsNewerThanRunningJdk() throws Exception {
+        // given
+        MavenProject mavenProject = getMavenProject();
+        mavenProject.getProperties().setProperty("maven.compiler.release", "999");
+        mavenProject.getProperties().setProperty("maven.compiler.target", "8");
+        setVariableValueToObject(invokerMojo, "project", mavenProject);
+        setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
+
+        // when
+        String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
+
+        // then
+        assertThat(targetBytecode).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"auto", "${undefined}"})
+    void scriptTargetBytecodePassesOnLevelWithoutNumber(String level) throws Exception {
+        // given
+        MavenProject mavenProject = getMavenProject();
+        mavenProject.getProperties().setProperty("maven.compiler.release", level);
+        setVariableValueToObject(invokerMojo, "project", mavenProject);
+        setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
+
+        // when
+        String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
+
+        // then
+        assertThat(targetBytecode).isEqualTo(level);
+    }
+
+    @Test
+    void scriptTargetBytecodeAcceptsLevelOfRunningJdk() throws Exception {
+        // given
+        String runningLevel = System.getProperty("java.specification.version");
+        MavenProject mavenProject = getMavenProject();
+        mavenProject.getProperties().setProperty("maven.compiler.release", runningLevel);
+        setVariableValueToObject(invokerMojo, "project", mavenProject);
+        setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
+
+        // when
+        String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
+
+        // then
+        assertThat(targetBytecode).isEqualTo(runningLevel);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.8", "8"})
+    void scriptTargetBytecodeAcceptsBothFormsOfJava8(String level) throws Exception {
+        // given
+        MavenProject mavenProject = getMavenProject();
+        mavenProject.getProperties().setProperty("maven.compiler.target", level);
+        setVariableValueToObject(invokerMojo, "project", mavenProject);
+        setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
+
+        // when
+        String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
+
+        // then
+        assertThat(targetBytecode).isEqualTo(level);
+    }
+
+    @Test
+    void scriptTargetBytecodeParameterIsUsedEvenWhenNewerThanRunningJdk() throws Exception {
+        // given
+        setVariableValueToObject(invokerMojo, "project", getMavenProject());
+        setVariableValueToObject(invokerMojo, "session", sessionWithUserProperties(new Properties()));
+        setVariableValueToObject(invokerMojo, "scriptTargetBytecode", "999");
+
+        // when
+        String targetBytecode = invokeHandleScriptRunnerAndGetGroovyTargetBytecode();
+
+        // then
+        assertThat(targetBytecode).isEqualTo("999");
     }
 
     @Test
