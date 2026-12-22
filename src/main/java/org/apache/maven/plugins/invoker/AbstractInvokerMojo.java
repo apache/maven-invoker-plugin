@@ -1558,9 +1558,9 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         SettingsXpp3Writer settingsWriter = new SettingsXpp3Writer();
 
-        try (Writer fileWriter =
-                new OutputStreamWriter(Files.newOutputStream(mergedSettingsFile.toPath()), Charset.defaultCharset())) {
-            settingsWriter.write(fileWriter, mergedSettings);
+        // the writer encodes the stream in the encoding it puts in the XML declaration
+        try (OutputStream outputStream = Files.newOutputStream(mergedSettingsFile.toPath())) {
+            settingsWriter.write(outputStream, mergedSettings);
         }
 
         if (getLog().isDebugEnabled()) {
