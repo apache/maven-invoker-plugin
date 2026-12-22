@@ -20,6 +20,8 @@ package org.apache.maven.plugins.invoker;
 
 import java.io.File;
 import java.lang.reflect.Method;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -31,6 +33,7 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.logging.Log;
 import org.apache.maven.plugins.invoker.model.BuildJob;
 import org.apache.maven.project.MavenProject;
+import org.apache.maven.settings.Server;
 import org.apache.maven.settings.Settings;
 import org.codehaus.plexus.util.ReflectionUtils;
 import org.junit.jupiter.api.Test;
@@ -347,6 +350,32 @@ class InvokerMojoTest {
         Object scriptInterpreters = ReflectionUtils.getValueIncludingSuperclasses("scriptInterpreters", scriptRunner);
         Object groovyInterpreter = ((Map<?, ?>) scriptInterpreters).get("groovy");
         return (String) ReflectionUtils.getValueIncludingSuperclasses("targetBytecode", groovyInterpreter);
+    }
+
+    @Test
+    void mergedSettingsAreWrittenInTheDeclaredEncoding() throws Exception {
+        // given
+        Server server = new Server();
+        server.setId("server");
+        server.setPassword("g\u0119\u015b");
+        Settings settings = new Settings();
+        // not UTF-8, so that the test does not depend on the platform default
+        settings.setModelEncoding("ISO-8859-2");
+        settings.addServer(server);
+
+        // when
+        Method method = AbstractInvokerMojo.class.getDeclaredMethod("writeMergedSettingsFile", Settings.class);
+        method.setAccessible(true);
+        File settingsFile = (File) method.invoke(invokerMojo, settings);
+
+        // then
+        try {
+            assertThat(settingsFile)
+                    .content(Charset.forName("ISO-8859-2"))
+                    .contains("encoding=\"ISO-8859-2\"", "<password>g\u0119\u015b</password>");
+        } finally {
+            Files.delete(settingsFile.toPath());
+        }
     }
 
     @Test
