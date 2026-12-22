@@ -51,10 +51,10 @@ mvn install -Dinvoker.skip=true
 ## Skipping the Invoker report
 
 Since version 3.11.0, you can skip the [Invoker report](../report-mojo.html) while still running the invocations and writing their XML results.
-Set `<skipInvokerReport>true</skipInvokerReport>` in the plugin's configuration under `<reporting>`, or pass `-DskipInvokerReport=true` on the command line.
+Set `<skipInvokerReport>true</skipInvokerReport>` in the plugin's configuration under `<reporting>`, or pass `-Dinvoker.skipReport=true` on the command line.
 
 ```shell
-mvn clean integration-test site -DskipInvokerReport=true
+mvn clean integration-test site -Dinvoker.skipReport=true
 ```
 
 The property also applies when you run `invoker:report` directly.
