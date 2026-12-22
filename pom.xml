@@ -421,6 +421,28 @@ under the License.
                   <goal>initialize</goal>
                 </goals>
               </configuration>
+              <dependencies>
+                <dependency>
+                  <groupId>org.apache.groovy</groupId>
+                  <artifactId>groovy</artifactId>
+                  <version>${groovyVersion}</version>
+                </dependency>
+                <dependency>
+                  <groupId>org.apache.groovy</groupId>
+                  <artifactId>groovy-json</artifactId>
+                  <version>${groovyVersion}</version>
+                </dependency>
+                <dependency>
+                  <groupId>org.apache.groovy</groupId>
+                  <artifactId>groovy-xml</artifactId>
+                  <version>${groovyVersion}</version>
+                </dependency>
+                <dependency>
+                  <groupId>org.apache.groovy</groupId>
+                  <artifactId>groovy-nio</artifactId>
+                  <version>${groovyVersion}</version>
+                </dependency>
+              </dependencies>
             </plugin>
           </plugins>
         </pluginManagement>
