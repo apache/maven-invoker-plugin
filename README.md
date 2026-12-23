@@ -44,10 +44,10 @@ Also run the integration tests in `src/it`, which use this plugin to test itself
 mvn -Prun-its verify
 ```
 
-Run one integration test, for example `selector-scripts`:
+Run one integration test, for example `script-context`:
 
 ```shell
-mvn -Prun-its verify -Dinvoker.test=selector-scripts
+mvn -Prun-its verify -Dinvoker.test=script-context
 ```
 
 The output of each integration test is in `target/it/<name>/build.log`.
