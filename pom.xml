@@ -68,6 +68,8 @@ under the License.
     <beanshell-version>2.0b6</beanshell-version>
     <project.build.outputTimestamp>2026-10-03T13:14:00Z</project.build.outputTimestamp>
     <groovyVersion>4.0.34</groovyVersion>
+    <!-- each IT forks its own Maven; override with -Dinvoker.parallelThreads=N -->
+    <invoker.parallelThreads>0.75C</invoker.parallelThreads>
   </properties>
 
   <dependencyManagement>
@@ -406,7 +408,7 @@ under the License.
               <groupId>org.apache.maven.plugins</groupId>
               <artifactId>maven-invoker-plugin</artifactId>
               <configuration>
-                <mavenOpts>-Djava.io.tmpdir=${project.build.directory}</mavenOpts>
+                <mavenOpts>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Djava.io.tmpdir=${project.build.directory}</mavenOpts>
                 <properties>
                   <!-- in order to stop Jenkins to recognized reports from test as project report -->
                   <invoker.reportsDirectory>target/invoker-reports-test</invoker.reportsDirectory>
@@ -464,7 +466,7 @@ under the License.
               <groupId>org.apache.maven.plugins</groupId>
               <artifactId>maven-invoker-plugin</artifactId>
               <configuration>
-                <mavenOpts>-Djava.io.tmpdir="${project.build.directory}"</mavenOpts>
+                <mavenOpts>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Djava.io.tmpdir="${project.build.directory}"</mavenOpts>
               </configuration>
             </plugin>
           </plugins>
