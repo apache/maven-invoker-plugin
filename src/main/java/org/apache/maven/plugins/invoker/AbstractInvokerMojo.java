@@ -49,6 +49,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -728,6 +729,21 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
     private final InterpolatorUtils interpolatorUtils;
 
+    /**
+     * Settings files written for the current builds. They can hold passwords, so they are deleted when all builds are
+     * finished; until then post-build scripts can read them.
+     */
+    private final Set<File> temporarySettingsFiles = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Copies of settings files for post-build scripts that this instance uses. Instances of a parallel reactor share
+     * a copy, so it is deleted by the last of them, see {@link #SETTINGS_COPY_USERS}.
+     */
+    private final Set<Path> settingsCopies = new HashSet<>();
+
+    /** Number of instances using a copy; guarded by <code>AbstractInvokerMojo.class</code>. */
+    private static final Map<Path, Integer> SETTINGS_COPY_USERS = new HashMap<>();
+
     public AbstractInvokerMojo(
             Invoker invoker,
             SettingsBuilder settingsBuilder,
@@ -908,7 +924,11 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
                 buildJob.setExecutionCount(executionCount);
             }
 
-            runBuilds(projectsDir, jobsToExecute, runWithParallelThreads);
+            try {
+                runBuilds(projectsDir, jobsToExecute, runWithParallelThreads);
+            } finally {
+                deleteTemporarySettingsFiles();
+            }
             jobsToExecute = getFailedJobs(jobsToExecute);
             if (getLog().isDebugEnabled()) {
                 getLog().debug("Execution count: " + executionCount + ", failed jobs: "
@@ -1471,30 +1491,40 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             }
         }
 
-        try {
-            if (runWithParallelThreads > 1) {
-                getLog().info("use parallelThreads " + runWithParallelThreads);
-            }
+        if (runWithParallelThreads > 1) {
+            getLog().info("use parallelThreads " + runWithParallelThreads);
+        }
 
-            JobExecutor jobExecutor = new JobExecutor(buildJobs, runWithParallelThreads);
-            jobExecutor.forEach(job -> {
-                Path ancestorFolder = getAncestorFolder(projectsPath.resolve(job.getProject()));
+        JobExecutor jobExecutor = new JobExecutor(buildJobs, runWithParallelThreads);
+        jobExecutor.forEach(job -> {
+            Path ancestorFolder = getAncestorFolder(projectsPath.resolve(job.getProject()));
 
-                runBuild(
-                        projectsDir,
-                        job,
-                        mergedSettingsFile,
-                        javaHome,
-                        actualJreVersion,
-                        globalInvokerProperties.get(ancestorFolder));
-            });
-        } finally {
-            if (interpolatedSettingsFile != null && cloneProjectsTo == null) {
-                interpolatedSettingsFile.delete();
+            runBuild(
+                    projectsDir,
+                    job,
+                    mergedSettingsFile,
+                    javaHome,
+                    actualJreVersion,
+                    globalInvokerProperties.get(ancestorFolder));
+        });
+    }
+
+    // package-private for tests
+    void deleteTemporarySettingsFiles() {
+        temporarySettingsFiles.forEach(File::delete);
+        temporarySettingsFiles.clear();
+        synchronized (AbstractInvokerMojo.class) {
+            for (Path copy : settingsCopies) {
+                if (SETTINGS_COPY_USERS.merge(copy, -1, Integer::sum) <= 0) {
+                    SETTINGS_COPY_USERS.remove(copy);
+                    try {
+                        Files.deleteIfExists(copy);
+                    } catch (IOException e) {
+                        getLog().debug("Could not delete " + copy, e);
+                    }
+                }
             }
-            if (mergedSettingsFile != null && mergedSettingsFile.exists()) {
-                mergedSettingsFile.delete();
-            }
+            settingsCopies.clear();
         }
     }
 
@@ -1510,24 +1540,48 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
     }
 
     /**
-     * Interpolate settings.xml file.
+     * Interpolate settings.xml file. The result is a temporary file, because settings files with the same name can be in
+     * use at the same time. Post-build scripts can read a copy with a fixed name in <code>cloneProjectsTo</code> or
+     * next to the original.
+     *
      * @param settingsFile a settings file
      *
      * @return The interpolated settings.xml file.
      * @throws MojoExecutionException in case of a problem.
      */
     private File interpolateSettings(File settingsFile) throws MojoExecutionException {
-        File interpolatedSettingsFile = null;
-        if (settingsFile != null) {
-            if (cloneProjectsTo != null) {
-                interpolatedSettingsFile = new File(cloneProjectsTo, "interpolated-" + settingsFile.getName());
-            } else {
-                interpolatedSettingsFile =
-                        new File(settingsFile.getParentFile(), "interpolated-" + settingsFile.getName());
-            }
-            buildInterpolatedFile(settingsFile, interpolatedSettingsFile);
+        if (settingsFile == null) {
+            return null;
         }
-        return interpolatedSettingsFile;
+        try {
+            File interpolatedSettingsFile = createTemporarySettingsFile();
+            buildInterpolatedFile(settingsFile, interpolatedSettingsFile);
+            Path copy = new File(
+                            cloneProjectsTo != null ? cloneProjectsTo : settingsFile.getParentFile(),
+                            "interpolated-" + settingsFile.getName())
+                    .toPath()
+                    .toAbsolutePath()
+                    .normalize();
+            // modules of a parallel build can write the same copy; the last writer wins
+            synchronized (AbstractInvokerMojo.class) {
+                if (cloneProjectsTo == null && Files.exists(copy) && !SETTINGS_COPY_USERS.containsKey(copy)) {
+                    // it can be a settings file of the user, or left behind by a killed build
+                    getLog().warn(
+                                    "Not replacing the existing file " + copy
+                                            + ", post-build scripts can read outdated settings from it. Delete it if you do not need it.");
+                } else {
+                    if (settingsCopies.add(copy)) {
+                        SETTINGS_COPY_USERS.merge(copy, 1, Integer::sum);
+                        // for a build that is stopped with Ctrl+C
+                        copy.toFile().deleteOnExit();
+                    }
+                    Files.copy(interpolatedSettingsFile.toPath(), copy, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            return interpolatedSettingsFile;
+        } catch (IOException e) {
+            throw new MojoExecutionException("Could not create interpolated settings.xml", e);
+        }
     }
 
     /**
@@ -1573,9 +1627,18 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         return mergedSettingsFile;
     }
 
+    /**
+     * Creates an empty file that is deleted after the builds, even if writing to it fails.
+     */
+    private File createTemporarySettingsFile() throws IOException {
+        File temporarySettingsFile =
+                Files.createTempFile("invoker-settings", ".xml").toFile();
+        temporarySettingsFiles.add(temporarySettingsFile);
+        return temporarySettingsFile;
+    }
+
     private File writeMergedSettingsFile(Settings mergedSettings) throws IOException {
-        File mergedSettingsFile;
-        mergedSettingsFile = Files.createTempFile("invoker-settings", ".xml").toFile();
+        File mergedSettingsFile = createTemporarySettingsFile();
 
         SettingsXpp3Writer settingsWriter = new SettingsXpp3Writer();
 

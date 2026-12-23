@@ -19,15 +19,31 @@
 package org.apache.maven.plugins.invoker;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UnsupportedEncodingException;
 import java.lang.reflect.Method;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.logging.Log;
@@ -35,6 +51,10 @@ import org.apache.maven.plugins.invoker.model.BuildJob;
 import org.apache.maven.project.MavenProject;
 import org.apache.maven.settings.Server;
 import org.apache.maven.settings.Settings;
+import org.apache.maven.shared.invoker.InvocationRequest;
+import org.apache.maven.shared.invoker.InvocationResult;
+import org.apache.maven.shared.invoker.Invoker;
+import org.apache.maven.shared.scriptinterpreter.ScriptRunner;
 import org.codehaus.plexus.util.ReflectionUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -44,6 +64,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static org.apache.maven.plugins.invoker.TestUtil.getBasedir;
 import static org.apache.maven.plugins.invoker.TestUtil.setVariableValueToObject;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
@@ -473,6 +495,235 @@ class InvokerMojoTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void settingsFilesAreDeletedAfterTheBuilds(boolean cloneProjects, @TempDir Path tempDir) throws Exception {
+        // given
+        Path projects = tempDir.resolve("projects");
+        Path customSettingsFile = tempDir.resolve("custom-settings.xml");
+        Files.write(customSettingsFile, "<settings/>".getBytes(StandardCharsets.UTF_8));
+        createProject(projects.resolve("project"), customSettingsFile.toString());
+        Path copyForScripts = (cloneProjects ? projects : tempDir).resolve("interpolated-custom-settings.xml");
+
+        Map<File, Boolean> usedSettingsFiles = new ConcurrentHashMap<>();
+        Invoker invoker = mock(Invoker.class);
+        when(invoker.execute(any())).thenAnswer(invocation -> {
+            File used = ((InvocationRequest) invocation.getArgument(0)).getUserSettingsFile();
+            usedSettingsFiles.put(used, used.isFile() && Files.isRegularFile(copyForScripts));
+            InvocationResult result = mock(InvocationResult.class);
+            // the first build fails and is run again
+            when(result.getExitCode()).thenReturn(usedSettingsFiles.size() == 1 ? 1 : 0);
+            return result;
+        });
+
+        InvokerMojo mojo = createMojo(invoker, tempDir);
+        setVariableValueToObject(mojo, "cloneProjectsTo", cloneProjects ? projects.toFile() : null);
+        setVariableValueToObject(mojo, "rerunFailingTestsCount", 1);
+        MavenSession session = mock(MavenSession.class);
+        when(session.getUserProperties()).thenReturn(new Properties());
+        setVariableValueToObject(mojo, "session", session);
+        BuildJob buildJob = new BuildJob("project");
+
+        // when
+        mojo.runBuildsWithRetry(projects.toFile(), Collections.singletonList(buildJob), 1);
+
+        // then
+        assertThat(buildJob.getFailureMessage()).isNull();
+        assertThat(usedSettingsFiles).hasSize(2).allSatisfy((file, existedDuringTheBuild) -> {
+            assertThat(existedDuringTheBuild).isTrue();
+            assertThat(file).doesNotExist();
+        });
+        assertThat(copyForScripts).doesNotExist();
+        assertThat(customSettingsFile).exists();
+    }
+
+    @Test
+    void settingsFileOfThePluginIsKeptUntilTheLastBuild(@TempDir Path tempDir) throws Exception {
+        // given
+        Path projects = tempDir.resolve("projects");
+        Files.createDirectories(projects.resolve("a"));
+        Files.createDirectories(projects.resolve("b"));
+        Path pluginSettingsFile = tempDir.resolve("settings.xml");
+        Files.write(pluginSettingsFile, "<settings/>".getBytes(StandardCharsets.UTF_8));
+        List<Boolean> existedDuringTheBuild = new ArrayList<>();
+        Invoker invoker = mock(Invoker.class);
+        when(invoker.execute(any())).thenAnswer(invocation -> {
+            InvocationRequest request = invocation.getArgument(0);
+            existedDuringTheBuild.add(request.getUserSettingsFile().isFile());
+            return mock(InvocationResult.class);
+        });
+        InvokerMojo mojo = createMojo(invoker, tempDir);
+        setVariableValueToObject(mojo, "settingsFile", pluginSettingsFile.toFile());
+
+        // when
+        mojo.runBuildsWithRetry(projects.toFile(), Arrays.asList(new BuildJob("a"), new BuildJob("b")), 1);
+
+        // then
+        assertThat(existedDuringTheBuild).containsExactly(true, true);
+    }
+
+    @Test
+    void filesNextToTheSettingsFileAreKept(@TempDir Path tempDir) throws Exception {
+        // given
+        Path projects = tempDir.resolve("projects");
+        Path customSettingsFile = tempDir.resolve("settings.xml");
+        Files.write(customSettingsFile, "<settings/>".getBytes(StandardCharsets.UTF_8));
+        Path otherSettingsFile = tempDir.resolve("interpolated-settings.xml");
+        Files.write(otherSettingsFile, "<settings><!-- other --></settings>".getBytes(StandardCharsets.UTF_8));
+        createProject(projects.resolve("project"), customSettingsFile.toString());
+        Invoker invoker = mock(Invoker.class);
+        when(invoker.execute(any())).thenReturn(mock(InvocationResult.class));
+        BuildJob buildJob = new BuildJob("project");
+
+        // when
+        createMojo(invoker, tempDir).runBuildsWithRetry(projects.toFile(), Collections.singletonList(buildJob), 1);
+
+        // then
+        assertThat(buildJob.getFailureMessage()).isNull();
+        assertThat(otherSettingsFile).hasContent("<settings><!-- other --></settings>");
+    }
+
+    @Test
+    void settingsFileCanBeAFileNameWithoutDirectory(@TempDir Path tempDir) throws Exception {
+        // given
+        Path projects = tempDir.resolve("projects");
+        // any XML file in the working directory
+        createProject(projects.resolve("project"), "pom.xml");
+        Invoker invoker = mock(Invoker.class);
+        when(invoker.execute(any())).thenReturn(mock(InvocationResult.class));
+        BuildJob buildJob = new BuildJob("project");
+
+        // when
+        createMojo(invoker, tempDir).runBuildsWithRetry(projects.toFile(), Collections.singletonList(buildJob), 1);
+
+        // then
+        assertThat(buildJob.getFailureMessage()).isNull();
+        verify(invoker).execute(any());
+    }
+
+    @Test
+    void parallelBuildsUseTheirOwnSettingsFile(@TempDir Path tempDir) throws Exception {
+        // given
+        Path projects = tempDir.resolve("projects");
+        List<BuildJob> buildJobs = new ArrayList<>();
+        for (String name : new String[] {"a", "b"}) {
+            Path customSettingsFile = projects.resolve(name).resolve("settings.xml");
+            createProject(projects.resolve(name), customSettingsFile.toString());
+            Files.write(
+                    customSettingsFile,
+                    ("<settings><!-- " + name + " --></settings>").getBytes(StandardCharsets.UTF_8));
+            buildJobs.add(new BuildJob(name));
+        }
+        // a project without its own settings file uses the one of the plugin
+        Files.createDirectories(projects.resolve("c"));
+        buildJobs.add(new BuildJob("c"));
+        Path pluginSettingsFile = tempDir.resolve("settings.xml");
+        Files.write(pluginSettingsFile, "<settings><!-- plugin --></settings>".getBytes(StandardCharsets.UTF_8));
+
+        Map<String, String> usedSettings = new ConcurrentHashMap<>();
+        CyclicBarrier allStarted = new CyclicBarrier(3);
+        Invoker invoker = mock(Invoker.class);
+        when(invoker.execute(any())).thenAnswer(invocation -> {
+            InvocationRequest request = invocation.getArgument(0);
+            allStarted.await(30, TimeUnit.SECONDS);
+            byte[] content = Files.readAllBytes(request.getUserSettingsFile().toPath());
+            usedSettings.put(request.getBaseDirectory().getName(), new String(content, StandardCharsets.UTF_8));
+            return mock(InvocationResult.class);
+        });
+
+        InvokerMojo mojo = createMojo(invoker, tempDir);
+        setVariableValueToObject(mojo, "settingsFile", pluginSettingsFile.toFile());
+        setVariableValueToObject(mojo, "cloneProjectsTo", projects.toFile());
+
+        // when
+        mojo.runBuildsWithRetry(projects.toFile(), buildJobs, 3);
+
+        // then
+        assertThat(buildJobs)
+                .allSatisfy(job -> assertThat(job.getFailureMessage()).isNull());
+        assertThat(usedSettings)
+                .containsOnlyKeys("a", "b", "c")
+                .hasEntrySatisfying("a", settings -> assertThat(settings).contains("<!-- a -->"))
+                .hasEntrySatisfying("b", settings -> assertThat(settings).contains("<!-- b -->"))
+                .hasEntrySatisfying("c", settings -> assertThat(settings).contains("<!-- plugin -->"));
+    }
+
+    @Test
+    void settingsCopyIsKeptUntilTheLastMojoInstanceIsFinished(@TempDir Path tempDir) throws Exception {
+        // given: two modules of a parallel reactor name the same settings file
+        Path projects = tempDir.resolve("projects");
+        Files.createDirectories(projects.resolve("a"));
+        Files.createDirectories(projects.resolve("b"));
+        Path pluginSettingsFile = tempDir.resolve("settings.xml");
+        Files.write(pluginSettingsFile, "<settings/>".getBytes(StandardCharsets.UTF_8));
+        Path copyForScripts = tempDir.resolve("interpolated-settings.xml");
+        CountDownLatch aInBuild = new CountDownLatch(1);
+        CountDownLatch bInBuild = new CountDownLatch(1);
+        CountDownLatch aFinished = new CountDownLatch(1);
+        AtomicBoolean copyExistedForB = new AtomicBoolean();
+
+        Invoker invokerA = mock(Invoker.class);
+        when(invokerA.execute(any())).thenAnswer(invocation -> {
+            aInBuild.countDown();
+            assertThat(bInBuild.await(30, TimeUnit.SECONDS)).isTrue();
+            return mock(InvocationResult.class);
+        });
+        Invoker invokerB = mock(Invoker.class);
+        when(invokerB.execute(any())).thenAnswer(invocation -> {
+            bInBuild.countDown();
+            assertThat(aFinished.await(30, TimeUnit.SECONDS)).isTrue();
+            copyExistedForB.set(Files.isRegularFile(copyForScripts));
+            return mock(InvocationResult.class);
+        });
+        InvokerMojo mojoA = createMojo(invokerA, tempDir);
+        InvokerMojo mojoB = createMojo(invokerB, tempDir);
+        Log logB = mock(Log.class);
+        mojoB.setLog(logB);
+        setVariableValueToObject(mojoA, "settingsFile", pluginSettingsFile.toFile());
+        setVariableValueToObject(mojoB, "settingsFile", pluginSettingsFile.toFile());
+
+        // when
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> a = executor.submit(() -> {
+                mojoA.runBuildsWithRetry(projects.toFile(), Collections.singletonList(new BuildJob("a")), 1);
+                aFinished.countDown();
+                return null;
+            });
+            assertThat(aInBuild.await(30, TimeUnit.SECONDS)).isTrue();
+            mojoB.runBuildsWithRetry(projects.toFile(), Collections.singletonList(new BuildJob("b")), 1);
+            a.get(30, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        // then
+        assertThat(copyExistedForB).isTrue();
+        verify(logB, never()).warn(contains("Not replacing"));
+        assertThat(copyForScripts).doesNotExist();
+    }
+
+    @Test
+    void partlyWrittenSettingsFileIsDeleted() throws Exception {
+        // given
+        Settings settings = new Settings();
+        settings.setModelEncoding("no-such-encoding");
+        Method method = AbstractInvokerMojo.class.getDeclaredMethod("writeMergedSettingsFile", Settings.class);
+        method.setAccessible(true);
+        assertThatThrownBy(() -> method.invoke(invokerMojo, settings))
+                .hasCauseInstanceOf(UnsupportedEncodingException.class);
+        Set<?> files = new HashSet<>(
+                (Set<?>) ReflectionUtils.getValueIncludingSuperclasses("temporarySettingsFiles", invokerMojo));
+
+        assertThat(files).hasSize(1).allSatisfy(file -> assertThat((File) file).exists());
+
+        // when
+        invokerMojo.deleteTemporarySettingsFiles();
+
+        // then
+        assertThat(files).allSatisfy(file -> assertThat((File) file).doesNotExist());
+    }
+
     @Test
     void parallelThreadsSettings() throws Exception {
         Object[][] testValues = {
@@ -537,5 +788,30 @@ class InvokerMojoTest {
         invokerMojo.warnAboutOverriddenScriptVariables();
 
         verify(log, never()).warn(anyString());
+    }
+
+    private static void createProject(Path directory, String settingsFile) throws IOException {
+        Files.createDirectories(directory);
+        Properties invokerProperties = new Properties();
+        invokerProperties.setProperty("invoker.settingsFile", settingsFile);
+        try (OutputStream out = Files.newOutputStream(directory.resolve("invoker.properties"))) {
+            invokerProperties.store(out, null);
+        }
+    }
+
+    private InvokerMojo createMojo(Invoker invoker, Path directory) throws Exception {
+        MavenProject mavenProject = getMavenProject();
+        InvokerMojo mojo = new InvokerMojo(invoker, null, null, new InterpolatorUtils(mavenProject));
+        setVariableValueToObject(mojo, "project", mavenProject);
+        setVariableValueToObject(mojo, "settings", new Settings());
+        setVariableValueToObject(mojo, "invokerPropertiesFile", "invoker.properties");
+        setVariableValueToObject(
+                mojo, "projectsDirectory", directory.resolve("projects").toFile());
+        setVariableValueToObject(mojo, "localRepositoryPath", directory.toFile());
+        setVariableValueToObject(mojo, "disableReports", true);
+        setVariableValueToObject(mojo, "actualMavenVersion", "3.9.0");
+        setVariableValueToObject(mojo, "scriptRunner", mock(ScriptRunner.class));
+        setVariableValueToObject(mojo, "goals", Collections.singletonList("validate"));
+        return mojo;
     }
 }
