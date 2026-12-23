@@ -172,6 +172,12 @@ invoker.environmentVariables.MY_ENV_NAME.2 = valueForSecondInvocation
 # Passed to the invoker. Same as passing -U, --update-snapshots flag on the command line
 # Since plugin version 3.4.0
 invoker.updateSnapshots = true
+
+# A boolean value controlling whether -XX:TieredStopAtLevel=1 -XX:+UseSerialGC is added to MAVEN_OPTS,
+# defaults to the plugin parameter lightweightForkedJvm ("true")
+# Since plugin version 3.11.0
+# can be indexed
+invoker.lightweightForkedJvm = false
 ```
 
 Since plugin version 3.11.0, every IT build is isolated from the environment that invoked the plugin: `MAVEN_ARGS`

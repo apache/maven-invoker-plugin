@@ -25,6 +25,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Properties;
 
+import org.apache.maven.shared.invoker.DefaultInvocationRequest;
 import org.apache.maven.shared.invoker.InvocationRequest;
 import org.apache.maven.shared.invoker.InvocationRequest.ReactorFailureBehavior;
 import org.junit.jupiter.api.Test;
@@ -248,6 +249,36 @@ class InvokerPropertiesTest {
         facade.configureInvocation(request, 0);
         verify(request).setMavenOpts("-XxxDef");
         verifyNoMoreInteractions(request);
+    }
+
+    @Test
+    void configureRequestLightweightForkedJvm() {
+        Properties props = new Properties();
+        props.setProperty("invoker.mavenOpts", "-Xmx512m");
+        props.setProperty("invoker.lightweightForkedJvm", "true");
+        InvokerProperties facade = new InvokerProperties(props);
+
+        InvocationRequest invocationRequest = new DefaultInvocationRequest();
+        facade.configureInvocation(invocationRequest, 0);
+
+        assertThat(invocationRequest.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xmx512m");
+    }
+
+    @Test
+    void configureRequestLightweightForkedJvmDefault() {
+        Properties props = new Properties();
+        props.setProperty("invoker.mavenOpts", "-Xmx512m");
+        props.setProperty("invoker.lightweightForkedJvm.2", "false");
+        InvokerProperties facade = new InvokerProperties(props);
+        facade.setDefaultLightweightForkedJvm(true);
+
+        InvocationRequest firstRequest = new DefaultInvocationRequest();
+        facade.configureInvocation(firstRequest, 1);
+        InvocationRequest secondRequest = new DefaultInvocationRequest();
+        facade.configureInvocation(secondRequest, 2);
+
+        assertThat(firstRequest.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xmx512m");
+        assertThat(secondRequest.getMavenOpts()).isEqualTo("-Xmx512m");
     }
 
     @Test

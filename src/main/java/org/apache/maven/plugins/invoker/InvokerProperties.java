@@ -60,6 +60,7 @@ class InvokerProperties {
     private File defaultMavenExecutable;
     private Boolean defaultUpdateSnapshots;
     private String defaultUserPropertiesFiles;
+    private boolean defaultLightweightForkedJvm;
 
     private enum InvocationProperty {
         PROJECT("invoker.project"),
@@ -77,7 +78,8 @@ class InvokerProperties {
         QUIET("invoker.quiet"),
         SETTINGS_FILE("invoker.settingsFile"),
         TIMEOUT_IN_SECONDS("invoker.timeoutInSeconds"),
-        UPDATE_SNAPSHOTS("invoker.updateSnapshots");
+        UPDATE_SNAPSHOTS("invoker.updateSnapshots"),
+        LIGHTWEIGHT_FORKED_JVM("invoker.lightweightForkedJvm");
 
         private final String key;
 
@@ -195,6 +197,14 @@ class InvokerProperties {
      */
     public void setDefaultUpdateSnapshots(boolean defaultUpdateSnapshots) {
         this.defaultUpdateSnapshots = defaultUpdateSnapshots;
+    }
+
+    /**
+     * Default value for lightweightForkedJvm
+     * @param defaultLightweightForkedJvm a default value
+     */
+    public void setDefaultLightweightForkedJvm(boolean defaultLightweightForkedJvm) {
+        this.defaultLightweightForkedJvm = defaultLightweightForkedJvm;
     }
 
     /**
@@ -466,6 +476,13 @@ class InvokerProperties {
         Optional.ofNullable(defaultEnvironmentVariables).ifPresent(evn -> evn.forEach(request::addShellEnvironment));
 
         getEnvironmentVariables(index).forEach(request::addShellEnvironment);
+
+        // last, when every source of MAVEN_OPTS is set
+        if (get(InvocationProperty.LIGHTWEIGHT_FORKED_JVM, index)
+                .map(Boolean::parseBoolean)
+                .orElse(defaultLightweightForkedJvm)) {
+            LightweightJvmOptions.addLightweightJvmOptions(request);
+        }
     }
 
     /**
