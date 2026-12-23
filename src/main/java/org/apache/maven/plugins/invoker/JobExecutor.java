@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.apache.maven.plugins.invoker.model.BuildJob;
@@ -46,10 +47,18 @@ class JobExecutor {
 
     private final List<BuildJob> jobs;
     private final int threadsCount;
+    private final long shutdownTimeoutMillis;
 
     JobExecutor(List<BuildJob> jobs, int threadsCount) {
+        // an interrupted job only has to end its Maven process and to run its post-build script; the limit is for
+        // scripts that ignore the interrupt, the caller then cleans up although they are still running
+        this(jobs, threadsCount, TimeUnit.MINUTES.toMillis(1));
+    }
+
+    JobExecutor(List<BuildJob> jobs, int threadsCount, long shutdownTimeoutMillis) {
         this.jobs = jobs;
         this.threadsCount = threadsCount;
+        this.shutdownTimeoutMillis = shutdownTimeoutMillis;
     }
 
     public void forEach(ThrowableJobConsumer jobConsumer) {
@@ -82,6 +91,8 @@ class JobExecutor {
             try {
                 executorService.invokeAll(callableJobs);
             } catch (InterruptedException e) {
+                // the caller must not clean up before the running jobs have ended
+                shutdownAndWait(executorService);
                 Thread.currentThread().interrupt();
                 throw new RuntimeException(e);
             }
@@ -89,5 +100,18 @@ class JobExecutor {
 
         // all task are finished here
         executorService.shutdownNow();
+    }
+
+    private void shutdownAndWait(ExecutorService executorService) {
+        // no shutdownNow: invokeAll has already interrupted the jobs, a second time would disturb their cleanup
+        executorService.shutdown();
+        try {
+            if (!executorService.awaitTermination(shutdownTimeoutMillis, TimeUnit.MILLISECONDS)) {
+                logger.warn("Some jobs are still running after the build was interrupted");
+            }
+        } catch (InterruptedException e) {
+            // stop waiting at once, forEach sets the interrupt flag again
+            logger.debug("Interrupted again, not waiting for running jobs", e);
+        }
     }
 }

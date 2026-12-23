@@ -23,12 +23,17 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.maven.plugins.invoker.model.BuildJob;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -133,6 +138,89 @@ class JobExecutorTest {
         assertThat(job2.getDescription()).isNotEqualTo(job3.getDescription());
 
         assertThat(job4.getDescription()).isNotEqualTo(job5.getDescription());
+    }
+
+    @Test
+    void interruptedExecutorWaitsForRunningJobs() {
+        AtomicBoolean jobEnded = new AtomicBoolean();
+        Thread caller = Thread.currentThread();
+        JobExecutor jobExecutor = new JobExecutor(Collections.singletonList(aJob("job1", 1)), 1);
+
+        assertInterrupted(jobExecutor, job -> {
+            interruptAndAwaitInterrupt(caller);
+            awaitShutdown(caller);
+            jobEnded.set(true);
+        });
+
+        assertThat(jobEnded).isTrue();
+    }
+
+    @Test
+    @Timeout(30)
+    void interruptedExecutorDoesNotWaitLongerThanTheTimeout() {
+        AtomicBoolean jobEnded = new AtomicBoolean();
+        CountDownLatch executorReturned = new CountDownLatch(1);
+        Thread caller = Thread.currentThread();
+        JobExecutor jobExecutor = new JobExecutor(Collections.singletonList(aJob("job1", 1)), 1, 50);
+
+        try {
+            assertInterrupted(jobExecutor, job -> {
+                interruptAndAwaitInterrupt(caller);
+                executorReturned.await();
+                jobEnded.set(true);
+            });
+
+            assertThat(jobEnded).isFalse();
+        } finally {
+            executorReturned.countDown();
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void secondInterruptEndsTheWait() {
+        AtomicBoolean jobEnded = new AtomicBoolean();
+        CountDownLatch executorReturned = new CountDownLatch(1);
+        Thread caller = Thread.currentThread();
+        JobExecutor jobExecutor = new JobExecutor(Collections.singletonList(aJob("job1", 1)), 1);
+
+        try {
+            assertInterrupted(jobExecutor, job -> {
+                interruptAndAwaitInterrupt(caller);
+                awaitShutdown(caller);
+                caller.interrupt();
+                executorReturned.await();
+                jobEnded.set(true);
+            });
+
+            assertThat(jobEnded).isFalse();
+        } finally {
+            executorReturned.countDown();
+        }
+    }
+
+    private static void assertInterrupted(JobExecutor jobExecutor, JobExecutor.ThrowableJobConsumer jobConsumer) {
+        assertThatThrownBy(() -> jobExecutor.forEach(jobConsumer)).hasCauseInstanceOf(InterruptedException.class);
+        assertThat(Thread.interrupted()).isTrue();
+    }
+
+    private static void interruptAndAwaitInterrupt(Thread caller) {
+        caller.interrupt();
+        try {
+            new CountDownLatch(1).await();
+        } catch (InterruptedException e) {
+            // the executor has interrupted this job
+        }
+    }
+
+    /**
+     * Returns when the caller waits with a timeout, which it does only for the end of the running jobs.
+     */
+    private static void awaitShutdown(Thread caller) {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (caller.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < end) {
+            Thread.yield();
+        }
     }
 
     private BuildJob aJob(String name, int ordinal) {
