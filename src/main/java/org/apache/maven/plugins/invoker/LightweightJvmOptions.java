@@ -20,6 +20,7 @@ package org.apache.maven.plugins.invoker;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.apache.maven.shared.invoker.InvocationRequest;
@@ -48,13 +49,15 @@ final class LightweightJvmOptions {
      */
     static void addLightweightJvmOptions(InvocationRequest request) {
         // the same order of precedence as the invoker: a shell environment entry wins over the request's mavenOpts,
-        // which wins over the inherited environment
-        String shellMavenOpts = request.getShellEnvironments().get("MAVEN_OPTS");
-        String opts = shellMavenOpts;
-        if (opts == null) {
+        // which wins over the inherited environment; an entry without a value removes MAVEN_OPTS from the forked
+        // build, so it counts as set, to an empty value
+        Map<String, String> shellEnvironments = request.getShellEnvironments();
+        String opts;
+        if (shellEnvironments.containsKey("MAVEN_OPTS")) {
+            opts = shellEnvironments.get("MAVEN_OPTS");
+        } else if (request.getMavenOpts() != null) {
             opts = request.getMavenOpts();
-        }
-        if (opts == null) {
+        } else {
             opts = System.getenv("MAVEN_OPTS");
         }
         if (opts == null) {
@@ -65,11 +68,9 @@ final class LightweightJvmOptions {
             return;
         }
         String newOpts = opts.trim().isEmpty() ? lightweightOpts : lightweightOpts + " " + opts;
-        if (shellMavenOpts != null) {
-            request.addShellEnvironment("MAVEN_OPTS", newOpts);
-        } else {
-            request.setMavenOpts(newOpts);
-        }
+        // the shell environment entry is what the forked build gets; mavenOpts keeps the request telling the same
+        request.addShellEnvironment("MAVEN_OPTS", newOpts);
+        request.setMavenOpts(newOpts);
     }
 
     /**

@@ -23,6 +23,7 @@ import org.apache.maven.shared.invoker.InvocationRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -59,9 +60,8 @@ class LightweightJvmOptionsTest {
 
         LightweightJvmOptions.addLightweightJvmOptions(request);
 
-        assertThat(request.getMavenOpts())
-                .isEqualTo(
-                        inherited == null || inherited.trim().isEmpty() ? LIGHTWEIGHT : LIGHTWEIGHT + " " + inherited);
+        assertMavenOpts(
+                request, inherited == null || inherited.trim().isEmpty() ? LIGHTWEIGHT : LIGHTWEIGHT + " " + inherited);
     }
 
     @Test
@@ -71,19 +71,31 @@ class LightweightJvmOptionsTest {
 
         LightweightJvmOptions.addLightweightJvmOptions(request);
 
-        assertThat(request.getMavenOpts()).isEqualTo(LIGHTWEIGHT + " -Djava.io.tmpdir=target");
+        assertMavenOpts(request, LIGHTWEIGHT + " -Djava.io.tmpdir=target");
     }
 
     @Test
-    void changesTheShellEnvironmentWhenItSetsMavenOpts() {
+    void usesTheShellEnvironmentOverTheRequestMavenOpts() {
         InvocationRequest request = new DefaultInvocationRequest();
         request.setMavenOpts("-Djava.io.tmpdir=target");
         request.addShellEnvironment("MAVEN_OPTS", "-XX:+UseG1GC");
 
         LightweightJvmOptions.addLightweightJvmOptions(request);
 
-        assertThat(request.getShellEnvironments()).containsEntry("MAVEN_OPTS", "-XX:TieredStopAtLevel=1 -XX:+UseG1GC");
-        assertThat(request.getMavenOpts()).isEqualTo("-Djava.io.tmpdir=target");
+        assertMavenOpts(request, "-XX:TieredStopAtLevel=1 -XX:+UseG1GC");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void addsTheOptionsWhenTheShellEnvironmentClearsMavenOpts(String value) {
+        // an entry without a value removes MAVEN_OPTS from the forked build
+        InvocationRequest request = new DefaultInvocationRequest();
+        request.setMavenOpts("-Djava.io.tmpdir=target");
+        request.addShellEnvironment("MAVEN_OPTS", value);
+
+        LightweightJvmOptions.addLightweightJvmOptions(request);
+
+        assertMavenOpts(request, LIGHTWEIGHT);
     }
 
     @Test
@@ -94,5 +106,12 @@ class LightweightJvmOptionsTest {
         LightweightJvmOptions.addLightweightJvmOptions(request);
 
         assertThat(request.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=4 -XX:+UseG1GC");
+        assertThat(request.getShellEnvironments()).doesNotContainKey("MAVEN_OPTS");
+    }
+
+    private static void assertMavenOpts(InvocationRequest request, String expected) {
+        // the forked build gets the shell environment entry; mavenOpts must tell the same
+        assertThat(request.getShellEnvironments()).containsEntry("MAVEN_OPTS", expected);
+        assertThat(request.getMavenOpts()).isEqualTo(expected);
     }
 }
