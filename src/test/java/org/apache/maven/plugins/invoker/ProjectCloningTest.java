@@ -19,10 +19,12 @@
 package org.apache.maven.plugins.invoker;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Properties;
 
@@ -38,11 +40,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static org.apache.maven.plugins.invoker.TestUtil.getBasedir;
 import static org.apache.maven.plugins.invoker.TestUtil.setVariableValueToObject;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Tests the cloning of IT projects into {@code cloneProjectsTo} and the filtering of their POMs.
  */
 class ProjectCloningTest {
+
+    private static final String CLONE = "<cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>";
 
     /** Latin-1 symbols and umlauts, escaped so that the build's source encoding does not matter. */
     private static final String LATIN1_CHARS = "\u00a9\u00ae\u00c4\u00d6\u00dc\u00e4\u00f6\u00fc\u00df";
@@ -160,5 +165,120 @@ class ProjectCloningTest {
                 .doesNotContain("@project.groupId@")
                 .doesNotContain("@project.artifactId@")
                 .doesNotContain("@project.version@");
+    }
+
+    private MojoRunner runner() throws Exception {
+        return new MojoRunner(Files.createDirectories(tempDir.resolve("runner")));
+    }
+
+    @Test
+    void cloneDirectoryIsCleanedAndGetsADotMvnDirectory() throws Exception {
+        MojoRunner runner = runner().withProject("project").withFile("target/it/project/foobar.log", "stale");
+        assertThat(runner.path("src/it/project/.mvn")).doesNotExist();
+
+        runner.execute("run", CLONE);
+
+        assertThat(runner.path("target/it/project/pom.xml")).isRegularFile();
+        assertThat(runner.path("target/it/project/foobar.log")).doesNotExist();
+        assertThat(runner.path("target/it/project/.mvn")).isDirectory();
+    }
+
+    @Test
+    void projectsOfAPluginAreClonedByDefault() throws Exception {
+        MojoRunner runner = runner().withProject("project");
+        runner.getProject().setPackaging("maven-plugin");
+
+        runner.execute("run", "<cloneProjectsTo/>");
+
+        assertThat(runner.path("target/its/project/build.log")).isRegularFile();
+        assertThat(runner.path("src/it/project/build.log")).doesNotExist();
+    }
+
+    @Test
+    void projectsOfAPluginAreClonedToTheConfiguredDirectory() throws Exception {
+        MojoRunner runner = runner().withProject("project");
+        runner.getProject().setPackaging("maven-plugin");
+
+        runner.execute("run", CLONE);
+
+        assertThat(runner.path("target/it/project/build.log")).isRegularFile();
+        assertThat(runner.path("target/its")).doesNotExist();
+    }
+
+    @Test
+    void projectsAreBuiltInPlaceByDefault() throws Exception {
+        MojoRunner runner = runner().withProject("project");
+
+        runner.execute("run", "<cloneProjectsTo/>");
+
+        assertThat(runner.path("target/its")).doesNotExist();
+        assertThat(runner.path("target/it")).doesNotExist();
+        assertThat(runner.path("src/it/project/build.log")).isRegularFile();
+    }
+
+    @Test
+    void nestedProjectsAndEmptyDirectoriesAreCloned() throws Exception {
+        MojoRunner runner =
+                runner().withProject("module").withProject("module-1").withProject("module-1/sub-module");
+        Files.createDirectories(runner.path("src/it/module-1/empty-dir"));
+
+        runner.execute("run", CLONE + "<pomIncludes><pomInclude>**/pom.xml</pomInclude></pomIncludes>");
+
+        assertThat(runner.path("target/it/module/pom.xml")).isRegularFile();
+        assertThat(runner.path("target/it/module-1/pom.xml")).isRegularFile();
+        assertThat(runner.path("target/it/module-1/empty-dir")).isDirectory();
+        assertThat(runner.path("target/it/module-1/sub-module/pom.xml")).isRegularFile();
+        assertThat(runner.getInvokedProjects()).containsExactlyInAnyOrder("module", "module-1", "sub-module");
+    }
+
+    @Test
+    void projectIsClonedAfterOneWhoseNameIsItsPrefix() throws Exception {
+        Path projects = tempDir.resolve("projects");
+        for (String project : new String[] {"module", "module-1"}) {
+            Files.createDirectories(projects.resolve(project));
+            Files.write(projects.resolve(project + "/pom.xml"), "<project/>".getBytes(StandardCharsets.UTF_8));
+        }
+        setVariableValueToObject(mojo, "projectsDirectory", projects.toFile());
+
+        // the order matters, "module" must not count as a parent directory of "module-1"
+        mojo.cloneProjects(Arrays.asList("module/pom.xml", "module-1/pom.xml"));
+
+        assertThat(new File(cloneTo, "module/pom.xml")).isFile();
+        assertThat(new File(cloneTo, "module-1/pom.xml")).isFile();
+    }
+
+    @Test
+    void parentsAndModulesAreFilteredWithTheProject() throws Exception {
+        MojoRunner runner = runner().withProjects("pom-filtering-reactor");
+
+        runner.execute("run", CLONE);
+
+        assertThat(runner.getInvokedProjects()).containsExactly("mod2-parent");
+        for (String project : new String[] {"", "/mod1", "/mod1-parent", "/mod2", "/mod3"}) {
+            assertThat(runner.read("target/it/mod2-parent" + project + "/pom.xml"))
+                    .contains("<prop0>outer-project</prop0>");
+        }
+        // not a part of the reactor
+        assertThat(runner.read("target/it/mod2-parent/mod1/src/it/pom.xml"))
+                .contains("<prop0>@pom.artifactId@</prop0>");
+    }
+
+    @Test
+    void symbolicLinksAreClonedAsLinks() throws Exception {
+        MojoRunner runner = runner().withProject("project").withFile("src/it/project/test.txt", "");
+        Path source = runner.path("src/it/project");
+        Files.createDirectory(source.resolve("testDir"));
+        try {
+            Files.createSymbolicLink(source.resolve("testDirLink"), Paths.get("testDir"));
+            Files.createSymbolicLink(source.resolve("testLink.txt"), Paths.get("test.txt"));
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "the file system does not support symbolic links: " + e);
+        }
+
+        runner.execute("run", CLONE);
+
+        Path clone = runner.path("target/it/project");
+        assertThat(Files.readSymbolicLink(clone.resolve("testDirLink"))).isEqualTo(Paths.get("testDir"));
+        assertThat(Files.readSymbolicLink(clone.resolve("testLink.txt"))).isEqualTo(Paths.get("test.txt"));
     }
 }
