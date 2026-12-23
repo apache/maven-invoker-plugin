@@ -51,6 +51,7 @@ import org.apache.maven.plugins.invoker.model.BuildJob;
 import org.apache.maven.project.MavenProject;
 import org.apache.maven.settings.Server;
 import org.apache.maven.settings.Settings;
+import org.apache.maven.settings.building.DefaultSettingsBuilderFactory;
 import org.apache.maven.shared.invoker.InvocationRequest;
 import org.apache.maven.shared.invoker.InvocationResult;
 import org.apache.maven.shared.invoker.Invoker;
@@ -601,8 +602,9 @@ class InvokerMojoTest {
         verify(invoker).execute(any());
     }
 
-    @Test
-    void parallelBuildsUseTheirOwnSettingsFile(@TempDir Path tempDir) throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void parallelBuildsUseTheirOwnSettingsFile(boolean pluginSettings, @TempDir Path tempDir) throws Exception {
         // given
         Path projects = tempDir.resolve("projects");
         List<BuildJob> buildJobs = new ArrayList<>();
@@ -614,7 +616,7 @@ class InvokerMojoTest {
                     ("<settings><!-- " + name + " --></settings>").getBytes(StandardCharsets.UTF_8));
             buildJobs.add(new BuildJob(name));
         }
-        // a project without its own settings file uses the one of the plugin
+        // a project without its own settings file uses the one of the plugin or the user settings
         Files.createDirectories(projects.resolve("c"));
         buildJobs.add(new BuildJob("c"));
         Path pluginSettingsFile = tempDir.resolve("settings.xml");
@@ -632,7 +634,8 @@ class InvokerMojoTest {
         });
 
         InvokerMojo mojo = createMojo(invoker, tempDir);
-        setVariableValueToObject(mojo, "settingsFile", pluginSettingsFile.toFile());
+        setVariableValueToObject(mojo, "settingsFile", pluginSettings ? pluginSettingsFile.toFile() : null);
+        setVariableValueToObject(mojo, "settings", settingsWithServer("user"));
         setVariableValueToObject(mojo, "cloneProjectsTo", projects.toFile());
 
         // when
@@ -645,7 +648,43 @@ class InvokerMojoTest {
                 .containsOnlyKeys("a", "b", "c")
                 .hasEntrySatisfying("a", settings -> assertThat(settings).contains("<!-- a -->"))
                 .hasEntrySatisfying("b", settings -> assertThat(settings).contains("<!-- b -->"))
-                .hasEntrySatisfying("c", settings -> assertThat(settings).contains("<!-- plugin -->"));
+                .hasEntrySatisfying(
+                        "c",
+                        settings ->
+                                assertThat(settings).contains(pluginSettings ? "<!-- plugin -->" : "<id>user</id>"));
+    }
+
+    @Test
+    void settingsFileOfAProjectIsMergedWithTheUserSettings(@TempDir Path tempDir) throws Exception {
+        // given
+        Path projects = tempDir.resolve("projects");
+        Path customSettingsFile = tempDir.resolve("settings.xml");
+        Files.write(
+                customSettingsFile,
+                "<settings><servers><server><id>project</id></server></servers></settings>"
+                        .getBytes(StandardCharsets.UTF_8));
+        createProject(projects.resolve("project"), customSettingsFile.toString());
+
+        List<String> usedSettings = new ArrayList<>();
+        Invoker invoker = mock(Invoker.class);
+        when(invoker.execute(any())).thenAnswer(invocation -> {
+            InvocationRequest request = invocation.getArgument(0);
+            byte[] content = Files.readAllBytes(request.getUserSettingsFile().toPath());
+            usedSettings.add(new String(content, StandardCharsets.UTF_8));
+            return mock(InvocationResult.class);
+        });
+
+        InvokerMojo mojo = createMojo(invoker, tempDir);
+        setVariableValueToObject(mojo, "settings", settingsWithServer("user"));
+        setVariableValueToObject(mojo, "mergeUserSettings", true);
+        BuildJob buildJob = new BuildJob("project");
+
+        // when
+        mojo.runBuildsWithRetry(projects.toFile(), Collections.singletonList(buildJob), 1);
+
+        // then
+        assertThat(buildJob.getFailureMessage()).isNull();
+        assertThat(usedSettings).singleElement().asString().contains("<id>project</id>", "<id>user</id>");
     }
 
     @Test
@@ -799,9 +838,18 @@ class InvokerMojoTest {
         }
     }
 
+    private static Settings settingsWithServer(String id) {
+        Server server = new Server();
+        server.setId(id);
+        Settings settings = new Settings();
+        settings.addServer(server);
+        return settings;
+    }
+
     private InvokerMojo createMojo(Invoker invoker, Path directory) throws Exception {
         MavenProject mavenProject = getMavenProject();
-        InvokerMojo mojo = new InvokerMojo(invoker, null, null, new InterpolatorUtils(mavenProject));
+        InvokerMojo mojo = new InvokerMojo(
+                invoker, new DefaultSettingsBuilderFactory().newInstance(), null, new InterpolatorUtils(mavenProject));
         setVariableValueToObject(mojo, "project", mavenProject);
         setVariableValueToObject(mojo, "settings", new Settings());
         setVariableValueToObject(mojo, "invokerPropertiesFile", "invoker.properties");
