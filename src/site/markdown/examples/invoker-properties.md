@@ -175,7 +175,7 @@ invoker.environmentVariables.MY_ENV_NAME.2 = valueForSecondInvocation
 # Since plugin version 3.4.0
 invoker.updateSnapshots = true
 
-# A boolean value controlling whether -XX:TieredStopAtLevel=1 -XX:+UseSerialGC is added to MAVEN_OPTS,
+# A boolean value controlling whether -XX:TieredStopAtLevel=1 is added to MAVEN_OPTS,
 # defaults to the plugin parameter lightweightForkedJvm ("true")
 # Since plugin version 3.11.0
 # can be indexed

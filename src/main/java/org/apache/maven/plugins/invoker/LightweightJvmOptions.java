@@ -18,16 +18,18 @@
  */
 package org.apache.maven.plugins.invoker;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.apache.maven.shared.invoker.InvocationRequest;
 
 /**
- * Adds the JVM options of a lighter forked JVM, <code>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC</code>, to the
- * <code>MAVEN_OPTS</code> of a forked build, see the <code>lightweightForkedJvm</code> parameter of the invoker mojos.
+ * Adds the JVM option of a lighter forked JVM, <code>-XX:TieredStopAtLevel=1</code>, to the <code>MAVEN_OPTS</code> of
+ * a forked build, see the <code>lightweightForkedJvm</code> parameter of the invoker mojos.
+ * <p>
+ * No garbage collector is selected here: a JVM that gets two different collectors does not start, and the other one can
+ * come from places this class does not see, such as <code>.mvn/jvm.config</code>, <code>JAVA_TOOL_OPTIONS</code> or a
+ * Maven build started by the integration test, which inherits <code>MAVEN_OPTS</code>.
  */
 final class LightweightJvmOptions {
 
@@ -35,13 +37,12 @@ final class LightweightJvmOptions {
     private static final Pattern TIERED_COMPILATION_OPTION =
             Pattern.compile("-XX:(TieredStopAtLevel=|[+-]TieredCompilation\\b)");
 
-    /** Options in <code>MAVEN_OPTS</code> that already decide the garbage collector. */
-    private static final Pattern GC_OPTION = Pattern.compile("-XX:[+-]Use\\w*GC\\b");
+    private static final String LIGHTWEIGHT_OPTION = "-XX:TieredStopAtLevel=1";
 
     private LightweightJvmOptions() {}
 
     /**
-     * Adds the lightweight JVM options to the <code>MAVEN_OPTS</code> the forked build will see, unless it already
+     * Adds the lightweight JVM option to the <code>MAVEN_OPTS</code> the forked build will see, unless it already
      * chooses otherwise. The forked build inherits the <code>MAVEN_OPTS</code> of this process when the request sets
      * none.
      *
@@ -63,30 +64,12 @@ final class LightweightJvmOptions {
         if (opts == null) {
             opts = "";
         }
-        String lightweightOpts = lightweightJvmOptions(opts);
-        if (lightweightOpts.isEmpty()) {
+        if (TIERED_COMPILATION_OPTION.matcher(opts).find()) {
             return;
         }
-        String newOpts = opts.trim().isEmpty() ? lightweightOpts : lightweightOpts + " " + opts;
+        String newOpts = opts.trim().isEmpty() ? LIGHTWEIGHT_OPTION : LIGHTWEIGHT_OPTION + " " + opts;
         // the shell environment entry is what the forked build gets; mavenOpts keeps the request telling the same
         request.addShellEnvironment("MAVEN_OPTS", newOpts);
         request.setMavenOpts(newOpts);
-    }
-
-    /**
-     * Returns the lightweight JVM options that the given <code>MAVEN_OPTS</code> does not decide yet.
-     *
-     * @param mavenOpts the <code>MAVEN_OPTS</code> to check, never <code>null</code>
-     * @return the options to add, separated by a space, or an empty string when there is none
-     */
-    static String lightweightJvmOptions(String mavenOpts) {
-        List<String> options = new ArrayList<>();
-        if (!TIERED_COMPILATION_OPTION.matcher(mavenOpts).find()) {
-            options.add("-XX:TieredStopAtLevel=1");
-        }
-        if (!GC_OPTION.matcher(mavenOpts).find()) {
-            options.add("-XX:+UseSerialGC");
-        }
-        return String.join(" ", options);
     }
 }

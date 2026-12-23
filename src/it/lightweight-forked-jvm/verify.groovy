@@ -28,13 +28,14 @@ def mavenOpts = { String it ->
 }
 
 def defaultOpts = mavenOpts('default')
-assert defaultOpts.contains('-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Dlightweight.marker=mojo')
+assert defaultOpts.contains('-XX:TieredStopAtLevel=1 -Dlightweight.marker=mojo')
 
 def ownGcOpts = mavenOpts('own-gc')
 assert ownGcOpts.contains('-XX:TieredStopAtLevel=1 -XX:+UseG1GC -Dlightweight.marker=it')
-assert !ownGcOpts.contains('UseSerialGC')
+
+// starts only when the plugin selects no garbage collector of its own
+assert mavenOpts('jvm-config-gc').contains('-XX:TieredStopAtLevel=1 -Dlightweight.marker=mojo')
 
 def disabledOpts = mavenOpts('disabled')
 assert disabledOpts.contains('-Dlightweight.marker=mojo')
 assert !disabledOpts.contains('TieredStopAtLevel')
-assert !disabledOpts.contains('UseSerialGC')
