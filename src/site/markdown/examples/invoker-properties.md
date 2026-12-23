@@ -151,6 +151,8 @@ invoker.timeoutInSeconds = 5
 # Path to an alternate settings.xml to use for Maven invocation with this IT.
 # A relative path is resolved against the working directory of the main build,
 # usually the base directory of the project that runs the plugin.
+# It replaces the settingsFile parameter of the plugin and is merged with
+# the user settings only if mergeUserSettings is enabled.
 # Since plugin version 3.0.1
 # can be indexed
 invoker.settingsFile = src/it/other-settings.xml

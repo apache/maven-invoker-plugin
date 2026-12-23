@@ -444,7 +444,9 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
     /**
      * Path to an alternate <code>settings.xml</code> to use for Maven invocation with all ITs. Note that the
      * <code>&lt;localRepository&gt;</code> element of this settings file is always ignored, i.e. the path given by the
-     * parameter {@link #localRepositoryPath} is dominant.
+     * parameter {@link #localRepositoryPath} is dominant. A project can replace this file with
+     * <code>invoker.settingsFile</code> in its {@link #invokerPropertiesFile}. The user settings apply only if
+     * {@link #mergeUserSettings} is enabled or neither file is set.
      *
      * @since 1.2
      */
@@ -1615,7 +1617,7 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
             }
         }
 
-        if (this.settingsFile != null && !mergeUserSettings) {
+        if (interpolatedSettingsFile != null && !mergeUserSettings) {
             mergedSettingsFile = interpolatedSettingsFile;
         } else {
             try {
