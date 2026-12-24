@@ -474,20 +474,17 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
     /**
      * Whether to start the forked builds on a lighter JVM, tuned for the short runs integration tests usually are:
-     * <code>-XX:TieredStopAtLevel=1</code> limits the JIT to its fast C1 tier, and <code>-XX:+UseSerialGC</code>
-     * selects the garbage collector with the lowest start-up and memory cost. This makes each forked build start
-     * faster and lets more of them run in parallel, at the price of a slower peak speed, which a short build hardly
-     * ever reaches.
+     * <code>-XX:TieredStopAtLevel=1</code> limits the JIT to its fast C1 tier. This makes each forked build start
+     * faster, at the price of a slower peak speed, which a short build hardly ever reaches.
      * <p>
-     * The flags are added to <code>MAVEN_OPTS</code> of each forked build, whether it comes from {@link #mavenOpts},
-     * <code>invoker.mavenOpts</code>, {@link #environmentVariables} or the environment of this build. A flag is left
-     * out when <code>MAVEN_OPTS</code> already says otherwise: <code>-XX:TieredStopAtLevel=1</code> when it sets
-     * <code>-XX:TieredStopAtLevel</code> or <code>-XX:&plusmn;TieredCompilation</code>, and
-     * <code>-XX:+UseSerialGC</code> when it selects or deselects any collector (<code>-XX:&plusmn;Use...GC</code>).
+     * The flag is added to <code>MAVEN_OPTS</code> of each forked build, whether it comes from {@link #mavenOpts},
+     * <code>invoker.mavenOpts</code>, {@link #environmentVariables} or the environment of this build. It is left out
+     * when <code>MAVEN_OPTS</code> already sets <code>-XX:TieredStopAtLevel</code> or
+     * <code>-XX:&plusmn;TieredCompilation</code>. Other places are not checked: with Maven 3 the flag overrides a
+     * <code>-XX:TieredStopAtLevel</code> in <code>.mvn/jvm.config</code>.
      * <p>
-     * Set this to <code>false</code> when the ITs measure performance or need the full JIT or another default
-     * collector. A single IT can override this value with <code>invoker.lightweightForkedJvm</code> in its
-     * {@link #invokerPropertiesFile}.
+     * Set this to <code>false</code> when the ITs measure performance or need the full JIT. A single IT can override
+     * this value with <code>invoker.lightweightForkedJvm</code> in its {@link #invokerPropertiesFile}.
      *
      * @since 3.11.0
      */

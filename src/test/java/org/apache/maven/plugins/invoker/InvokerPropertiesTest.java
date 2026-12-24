@@ -261,7 +261,7 @@ class InvokerPropertiesTest {
         InvocationRequest invocationRequest = new DefaultInvocationRequest();
         facade.configureInvocation(invocationRequest, 0);
 
-        assertThat(invocationRequest.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xmx512m");
+        assertThat(invocationRequest.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=1 -Xmx512m");
     }
 
     @Test
@@ -277,7 +277,7 @@ class InvokerPropertiesTest {
         InvocationRequest secondRequest = new DefaultInvocationRequest();
         facade.configureInvocation(secondRequest, 2);
 
-        assertThat(firstRequest.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xmx512m");
+        assertThat(firstRequest.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=1 -Xmx512m");
         assertThat(secondRequest.getMavenOpts()).isEqualTo("-Xmx512m");
     }
 

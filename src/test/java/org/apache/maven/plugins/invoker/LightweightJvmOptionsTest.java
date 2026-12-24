@@ -22,40 +22,44 @@ import org.apache.maven.shared.invoker.DefaultInvocationRequest;
 import org.apache.maven.shared.invoker.InvocationRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class LightweightJvmOptionsTest {
 
-    private static final String LIGHTWEIGHT = "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC";
+    private static final String LIGHTWEIGHT = "-XX:TieredStopAtLevel=1";
 
     @ParameterizedTest
-    @CsvSource(
-            delimiter = '|',
-            value = {
-                "''|-XX:TieredStopAtLevel=1 -XX:+UseSerialGC",
-                "-Xmx512m|-XX:TieredStopAtLevel=1 -XX:+UseSerialGC",
-                "-XX:TieredStopAtLevel=4|-XX:+UseSerialGC",
-                "-XX:-TieredCompilation|-XX:+UseSerialGC",
-                "-XX:+UseG1GC|-XX:TieredStopAtLevel=1",
-                "-XX:+UseZGC|-XX:TieredStopAtLevel=1",
-                "-XX:-UseSerialGC|-XX:TieredStopAtLevel=1",
-                "-XX:+UseGCOverheadLimit|-XX:TieredStopAtLevel=1 -XX:+UseSerialGC",
-                "-XX:TieredStopAtLevel=1 -XX:+UseParallelGC|''",
-            })
-    void addsOnlyTheFlagsMavenOptsDoesNotDecide(String mavenOpts, String expected) {
-        assertThat(LightweightJvmOptions.lightweightJvmOptions(mavenOpts)).isEqualTo(expected);
+    @ValueSource(strings = {"-Xmx512m", "-XX:+UseG1GC", "-XX:+UseParallelGC"})
+    void addsOnlyTheJitOption(String mavenOpts) {
+        InvocationRequest request = new DefaultInvocationRequest();
+        request.setMavenOpts(mavenOpts);
+
+        LightweightJvmOptions.addLightweightJvmOptions(request);
+
+        assertMavenOpts(request, LIGHTWEIGHT + " " + mavenOpts);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-XX:TieredStopAtLevel=4", "-XX:-TieredCompilation", "-Xmx512m -XX:+TieredCompilation"})
+    void leavesMavenOptsAloneWhenItDecidesTheJitTiers(String mavenOpts) {
+        InvocationRequest request = new DefaultInvocationRequest();
+        request.setMavenOpts(mavenOpts);
+
+        LightweightJvmOptions.addLightweightJvmOptions(request);
+
+        assertThat(request.getMavenOpts()).isEqualTo(mavenOpts);
+        assertThat(request.getShellEnvironments()).doesNotContainKey("MAVEN_OPTS");
     }
 
     @Test
     void keepsTheInheritedMavenOptsWhenTheRequestSetsNone() {
         // the forked build inherits MAVEN_OPTS of this process, whatever runs the tests set there
         String inherited = System.getenv("MAVEN_OPTS");
-        assumeTrue(inherited == null
-                || LightweightJvmOptions.lightweightJvmOptions(inherited).equals(LIGHTWEIGHT));
+        assumeTrue(inherited == null || !inherited.contains("Tiered"));
         InvocationRequest request = new DefaultInvocationRequest();
 
         LightweightJvmOptions.addLightweightJvmOptions(request);
@@ -96,17 +100,6 @@ class LightweightJvmOptionsTest {
         LightweightJvmOptions.addLightweightJvmOptions(request);
 
         assertMavenOpts(request, LIGHTWEIGHT);
-    }
-
-    @Test
-    void leavesMavenOptsAloneWhenItDecidesBoth() {
-        InvocationRequest request = new DefaultInvocationRequest();
-        request.setMavenOpts("-XX:TieredStopAtLevel=4 -XX:+UseG1GC");
-
-        LightweightJvmOptions.addLightweightJvmOptions(request);
-
-        assertThat(request.getMavenOpts()).isEqualTo("-XX:TieredStopAtLevel=4 -XX:+UseG1GC");
-        assertThat(request.getShellEnvironments()).doesNotContainKey("MAVEN_OPTS");
     }
 
     private static void assertMavenOpts(InvocationRequest request, String expected) {
