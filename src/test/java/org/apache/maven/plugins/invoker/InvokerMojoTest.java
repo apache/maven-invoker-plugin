@@ -829,6 +829,28 @@ class InvokerMojoTest {
         verify(log, never()).warn(anyString());
     }
 
+    @Test
+    void warnsOnceForEachFileWithUnsupportedInvokerProperties(@TempDir Path tempDir) throws Exception {
+        MojoRunner runner = new MojoRunner(tempDir)
+                .withProject("group/project1")
+                .withProject("group/project2")
+                .withProject("project3")
+                .withFile("src/it/group/invoker.properties", "goals = verify\ninvoker.goals = verify\n")
+                .withFile("src/it/group/project1/invoker.properties", "selector.1.goals = a\ninvoker.goal = b\n")
+                .withFile("src/it/project3/invoker.properties", "invoker.goals = verify\n");
+
+        runner.execute("run", "<pomIncludes><pomInclude>**/pom.xml</pomInclude></pomIncludes>");
+
+        assertThat(runner.getConsole())
+                .filteredOn(line -> line.contains("unsupported keys"))
+                .containsExactly(
+                        "[WARNING] Ignoring unsupported keys in " + runner.path("src/it/group/invoker.properties")
+                                + ": goals",
+                        "[WARNING] Ignoring unsupported keys in "
+                                + runner.path("src/it/group/project1/invoker.properties")
+                                + ": invoker.goal, selector.1.goals");
+    }
+
     private static void createProject(Path directory, String settingsFile) throws IOException {
         Files.createDirectories(directory);
         Properties invokerProperties = new Properties();

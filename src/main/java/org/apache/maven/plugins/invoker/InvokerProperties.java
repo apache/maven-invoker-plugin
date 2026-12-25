@@ -27,9 +27,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.apache.maven.shared.invoker.InvocationRequest;
 import org.slf4j.Logger;
@@ -48,6 +51,17 @@ class InvokerProperties {
 
     private static final Pattern ENVIRONMENT_VARIABLES_PATTERN =
             Pattern.compile("invoker\\.environmentVariables\\.([A-Za-z_][^.]*)(\\.(\\d+))?");
+
+    /**
+     * Matches every key that the plugin reads from the invoker properties.
+     */
+    private static final Pattern SUPPORTED_KEYS = Pattern.compile(String.join(
+            "|",
+            "invoker\\.(name|description|ordinal)",
+            anyOf(InvocationProperty.values()) + "(\\.[1-9]\\d*)?",
+            "(invoker|selector\\.[1-9]\\d*)" + anyOf(SelectorProperty.values()),
+            "(selector\\.[1-9]\\d*\\.)?invoker\\.toolchain\\.[^.]+\\..+",
+            ENVIRONMENT_VARIABLES_PATTERN.pattern()));
 
     // default values from Mojo configuration
     private Boolean defaultDebug;
@@ -392,6 +406,26 @@ class InvokerProperties {
                         .map(v -> properties.getProperty(SELECTOR_PREFIX + index + v))
                         .anyMatch(Objects::nonNull)
                 || !getToolchains(index).isEmpty();
+    }
+
+    /**
+     * Gets the keys that look like invoker properties, but that the plugin ignores: keys that start with
+     * <code>invoker.</code> or <code>selector.</code> and are not supported, and supported keys without the prefix
+     * <code>invoker.</code>. Any other key is left out, because a project can use it for its own purposes.
+     *
+     * @return The unsupported keys, may be empty but never <code>null</code>.
+     */
+    public SortedSet<String> getUnsupportedKeys() {
+        return properties.stringPropertyNames().stream()
+                .filter(key -> !SUPPORTED_KEYS.matcher(key).matches())
+                .filter(key -> key.startsWith("invoker.")
+                        || key.startsWith(SELECTOR_PREFIX)
+                        || SUPPORTED_KEYS.matcher("invoker." + key).matches())
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private static String anyOf(Object[] keys) {
+        return Arrays.stream(keys).map(key -> Pattern.quote(key.toString())).collect(Collectors.joining("|", "(", ")"));
     }
 
     private <T> void setIfNotNull(Consumer<T> consumer, T value) {

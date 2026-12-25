@@ -20,16 +20,21 @@ package org.apache.maven.plugins.invoker;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
+import java.util.stream.Collectors;
 
 import org.apache.maven.shared.invoker.DefaultInvocationRequest;
 import org.apache.maven.shared.invoker.InvocationRequest;
 import org.apache.maven.shared.invoker.InvocationRequest.ReactorFailureBehavior;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -631,5 +636,62 @@ class InvokerPropertiesTest {
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
                         "only one property 'invoker.userPropertiesFile' or 'invoker.systemPropertiesFile' can be used");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "goals",
+                "goals.1",
+                "java.version",
+                "invoker.goal",
+                "invoker.goals.0",
+                "invoker.name.1",
+                "invoker.java.version.1",
+                "invoker.environmentVariables.my.variable",
+                "invoker.postBuildHookScript",
+                "selector.java.version",
+                "selector.1.goals"
+            })
+    void unsupportedKeyShouldBeReported(String key) {
+        Properties props = new Properties();
+        props.put(key, "value");
+        InvokerProperties facade = new InvokerProperties(props);
+
+        assertThat(facade.getUnsupportedKeys()).containsExactly(key);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "invoker.goals.1",
+                "invoker.goals.12",
+                "invoker.systemPropertiesFile",
+                "selector.12.java.version",
+                "selector.1.invoker.toolchain.jdk.version",
+                "my.own.key"
+            })
+    void supportedAndForeignKeysShouldNotBeReported(String key) {
+        Properties props = new Properties();
+        props.put(key, "value");
+        InvokerProperties facade = new InvokerProperties(props);
+
+        assertThat(facade.getUnsupportedKeys()).isEmpty();
+    }
+
+    @Test
+    void documentedKeysShouldNotBeReported() throws Exception {
+        Path page = new File(TestUtil.getBasedir(), "src/site/markdown/examples/invoker-properties.md").toPath();
+        List<String> keys = Files.readAllLines(page).stream()
+                // keys with a placeholder like <variableName> are no real keys
+                .filter(line -> line.matches("[^#<\\s]+ = .+"))
+                .map(line -> line.substring(0, line.indexOf(' ')))
+                .collect(Collectors.toList());
+        assertThat(keys).contains("invoker.goals", "invoker.ordinal", "selector.1.java.version");
+        Properties props = new Properties();
+        keys.forEach(key -> props.put(key, "value"));
+        InvokerProperties facade = new InvokerProperties(props);
+
+        assertThat(facade.getUnsupportedKeys()).isEmpty();
     }
 }
