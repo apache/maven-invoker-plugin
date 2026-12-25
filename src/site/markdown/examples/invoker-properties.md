@@ -36,7 +36,9 @@ The various parameters in the plugin configuration provide a means to globally c
 
 ## Available Properties
 
-The keys supported in this file typically match the corresponding parameters in the plugin configuration.
+The keys supported in this file typically match the corresponding parameters in the plugin configuration. Not every parameter has a key, for example the names of the hook scripts can only be set in the plugin configuration.
+
+The plugin ignores keys that it does not support. Since plugin version 3.11.0, it logs a warning for such a key if it starts with `invoker.` or `selector.`, or if only the prefix `invoker.` is missing.
 
 The snippet below describes the supported properties:
 

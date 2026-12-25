@@ -851,6 +851,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
 
         handleScriptRunnerWithScriptClassPath();
 
+        warnAboutUnsupportedInvokerProperties(buildJobs);
+
         File projectsDir = projectsDirectory;
 
         if (cloneProjectsTo == null && "maven-plugin".equals(project.getPackaging())) {
@@ -2716,21 +2718,8 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
      */
     private InvokerProperties getInvokerProperties(final File projectDirectory, Properties globalInvokerProperties)
             throws MojoExecutionException {
-        Properties props;
-        if (globalInvokerProperties != null) {
-            props = new Properties(globalInvokerProperties);
-        } else {
-            props = new Properties();
-        }
-
         File propertiesFile = new File(projectDirectory, invokerPropertiesFile);
-        if (propertiesFile.isFile()) {
-            try (InputStream in = Files.newInputStream(propertiesFile.toPath())) {
-                props.load(in);
-            } catch (IOException e) {
-                throw new MojoExecutionException("Failed to read invoker properties: " + propertiesFile, e);
-            }
-        }
+        Properties props = loadInvokerProperties(propertiesFile, globalInvokerProperties);
 
         Interpolator interpolator = new RegexBasedInterpolator();
         interpolator.addValueSource(new MapBasedValueSource(getInterpolationValueSource(false)));
@@ -2761,6 +2750,42 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
         invokerProperties.setDefaultLightweightForkedJvm(lightweightForkedJvm);
 
         return invokerProperties;
+    }
+
+    private static Properties loadInvokerProperties(File propertiesFile, Properties defaults)
+            throws MojoExecutionException {
+        Properties props = new Properties(defaults);
+        if (propertiesFile.isFile()) {
+            try (InputStream in = Files.newInputStream(propertiesFile.toPath())) {
+                props.load(in);
+            } catch (IOException e) {
+                throw new MojoExecutionException("Failed to read invoker properties: " + propertiesFile, e);
+            }
+        }
+        return props;
+    }
+
+    /**
+     * Warns about keys that the plugin ignores in the invoker properties of the given jobs and of the folders above
+     * them, once for each file.
+     */
+    private void warnAboutUnsupportedInvokerProperties(List<BuildJob> buildJobs) throws MojoExecutionException {
+        Set<File> folders = new TreeSet<>();
+        folders.add(projectsDirectory);
+        for (BuildJob buildJob : buildJobs) {
+            File folder = new File(projectsDirectory, buildJob.getProject());
+            while (folders.add(folder)) {
+                folder = folder.getParentFile();
+            }
+        }
+
+        for (File folder : folders) {
+            File propertiesFile = new File(folder, invokerPropertiesFile);
+            Set<String> keys = new InvokerProperties(loadInvokerProperties(propertiesFile, null)).getUnsupportedKeys();
+            if (!keys.isEmpty()) {
+                getLog().warn("Ignoring unsupported keys in " + propertiesFile + ": " + String.join(", ", keys));
+            }
+        }
     }
 
     static class ToolchainPrivateManager {
