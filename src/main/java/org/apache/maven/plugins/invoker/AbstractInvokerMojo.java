@@ -480,8 +480,9 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
      * The flag is added to <code>MAVEN_OPTS</code> of each forked build, whether it comes from {@link #mavenOpts},
      * <code>invoker.mavenOpts</code>, {@link #environmentVariables} or the environment of this build. It is left out
      * when <code>MAVEN_OPTS</code> already sets <code>-XX:TieredStopAtLevel</code> or
-     * <code>-XX:&plusmn;TieredCompilation</code>. Other places are not checked: with Maven 3 the flag overrides a
-     * <code>-XX:TieredStopAtLevel</code> in <code>.mvn/jvm.config</code>.
+     * <code>-XX:&plusmn;TieredCompilation</code>. Other places are not checked: a
+     * <code>-XX:TieredStopAtLevel</code> in <code>.mvn/jvm.config</code> is overridden by this flag with Maven 3,
+     * and overrides it with Maven 4, which reads <code>.mvn/jvm.config</code> after <code>MAVEN_OPTS</code>.
      * <p>
      * Set this to <code>false</code> when the ITs measure performance or need the full JIT. A single IT can override
      * this value with <code>invoker.lightweightForkedJvm</code> in its {@link #invokerPropertiesFile}.
