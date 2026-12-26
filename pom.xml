@@ -408,7 +408,7 @@ under the License.
               <groupId>org.apache.maven.plugins</groupId>
               <artifactId>maven-invoker-plugin</artifactId>
               <configuration>
-                <mavenOpts>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Djava.io.tmpdir=${project.build.directory}</mavenOpts>
+                <mavenOpts>-XX:TieredStopAtLevel=1 -Djava.io.tmpdir=${project.build.directory}</mavenOpts>
                 <properties>
                   <!-- in order to stop Jenkins to recognized reports from test as project report -->
                   <invoker.reportsDirectory>target/invoker-reports-test</invoker.reportsDirectory>
@@ -466,7 +466,7 @@ under the License.
               <groupId>org.apache.maven.plugins</groupId>
               <artifactId>maven-invoker-plugin</artifactId>
               <configuration>
-                <mavenOpts>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Djava.io.tmpdir="${project.build.directory}"</mavenOpts>
+                <mavenOpts>-XX:TieredStopAtLevel=1 -Djava.io.tmpdir="${project.build.directory}"</mavenOpts>
               </configuration>
             </plugin>
           </plugins>
