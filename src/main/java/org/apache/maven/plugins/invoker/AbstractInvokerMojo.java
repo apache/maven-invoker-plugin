@@ -473,9 +473,9 @@ public abstract class AbstractInvokerMojo extends AbstractMojo {
     private String mavenOpts;
 
     /**
-     * Whether to start the forked builds on a lighter JVM, tuned for the short runs integration tests usually are:
-     * <code>-XX:TieredStopAtLevel=1</code> limits the JIT to its fast C1 tier. This makes each forked build start
-     * faster, at the price of a slower peak speed, which a short build hardly ever reaches.
+     * Whether to add <code>-XX:TieredStopAtLevel=1</code> to <code>MAVEN_OPTS</code> of the forked builds. It limits
+     * the JIT to its C1 tier, which lowers the CPU time of short builds. A build that compiles or analyzes a lot of code
+     * inside the Maven JVM can run slower; set this to <code>false</code> there.
      * <p>
      * The flag is added to <code>MAVEN_OPTS</code> of each forked build, whether it comes from {@link #mavenOpts},
      * <code>invoker.mavenOpts</code>, {@link #environmentVariables} or the environment of this build. It is left out
