@@ -58,3 +58,5 @@ Open an issue or a pull request on GitHub. Format the code with `mvn spotless:ap
 test or an integration test for a change in behavior. Write new integration test scripts in Groovy; BeanShell scripts
 are deprecated. See the [guide to helping with Maven](https://maven.apache.org/guides/development/guide-helping.html)
 for the wider contribution process.
+
+See [AGENTS.md](AGENTS.md) for project-specific regression checks.
